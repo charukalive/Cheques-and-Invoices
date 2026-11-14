@@ -1,0 +1,2810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cheque and Invoice Manager</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- PDF & Excel Libraries -->
+    <script src="https://unpkg.com/jspdf@latest/dist/jspdf.umd.min.js"></script>
+    <script src="https://unpkg.com/jspdf-autotable@3.5.23/dist/jspdf.plugin.autotable.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <!-- App config: password is loaded from config.js (gitignored) -->
+    <script src="config.js"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        .modal-backdrop {
+            background-color: rgba(0, 0, 0, 0.5);
+        }
+        .table-cell, .table-header {
+            padding: 12px 16px;
+            white-space: nowrap; /* Reverted for neater columns */
+        }
+        #cheques-table, #invoices-table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        .table-header {
+            cursor: pointer;
+            user-select: none;
+            position: relative;
+        }
+        .table-header:hover {
+            background-color: #f0f0f0;
+        }
+        .resizer {
+            position: absolute;
+            top: 0;
+            right: 0;
+            width: 5px;
+            cursor: col-resize;
+            user-select: none;
+            height: 100%;
+        }
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 9999px;
+            font-size: 0.875rem;
+            font-weight: 500;
+            text-transform: capitalize;
+        }
+        .status-yes, .status-on-time, .status-paid { background-color: #dcfce7; color: #166534; }
+        .status-no, .status-not-collected { background-color: #fef2f2; color: #991b1b; }
+        .status-overdue, .status-late { background-color: #fee2e2; color: #991b1b; font-weight: 700; }
+        .status-returned { background-color: #ffedd5; color: #9a3412; }
+        .status-resolved { background-color: #e0e7ff; color: #3730a3; }
+        .status-partially-paid { background-color: #fefce8; color: #a16207; }
+        
+        /* Row Color Coding */
+        .row-realized { background-color: #dcfce7 !important; color: #166534; }
+        .row-realized:hover { background-color: #bbf7d0 !important; }
+        
+        .row-deposited { background-color: #dbeafe !important; color: #1e40af; }
+        .row-deposited:hover { background-color: #bfdbfe !important; }
+
+        .row-returned { background-color: #111827 !important; color: #ffffff; }
+        .row-returned:hover { background-color: #1f2937 !important; }
+
+        .row-pastdue-undeposited { background-color: #fee2e2 !important; color: #991b1b; }
+        .row-pastdue-undeposited:hover { background-color: #fecaca !important; }
+
+        .row-pastdue-unrealized { background-color: #ffedd5 !important; color: #9a3412; }
+        .row-pastdue-unrealized:hover { background-color: #fed7aa !important; }
+
+        .form-label {
+            display: block;
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+            color: #374151;
+        }
+        .filter-btn.active {
+            background-color: #2563eb;
+            color: white;
+            border-color: #2563eb;
+        }
+        .dt-wrap { position: relative; display: flex; align-items: center; }
+        .dt-wrap input { padding-right: 40px !important; }
+        .dt-btn {
+            position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+            background: none; border: none; cursor: pointer; font-size: 1.1rem; padding: 4px 6px; line-height: 1; border-radius: 4px;
+        }
+        .dt-btn:hover { background: #f3f4f6; }
+        .dt-popup {
+            position: absolute; z-index: 200; background: white; border: 1px solid #d1d5db; border-radius: 10px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.18); padding: 12px; top: 100%; left: 0; margin-top: 4px; min-width: 320px; width: auto;
+        }
+        @media (min-width: 640px) { .dt-popup { min-width: 460px; } }
+        .dt-popup .month-grids { display: flex; gap: 12px; justify-content: center; }
+        .dt-popup .month-grid { flex: 1; text-align: center; }
+        .dt-popup .month-grid h4 { font-size: 0.85rem; font-weight: 600; margin: 0 0 6px; color: #374151; }
+        .dt-popup .month-grid table { width: 100%; border-collapse: collapse; }
+        .dt-popup .month-grid th { font-size: 0.7rem; color: #9ca3af; font-weight: 500; padding: 2px 0; }
+        .dt-popup .month-grid td {
+            font-size: 0.8rem; padding: 3px 0; cursor: pointer; border-radius: 4px; width: 14%; text-align: center;
+            color: #374151; transition: background 0.1s;
+        }
+        .dt-popup .month-grid td:hover { background: #dbeafe; }
+        .dt-popup .month-grid td.other-month { color: #d1d5db; }
+        .dt-popup .month-grid td.today { font-weight: 700; color: #2563eb; }
+        .dt-popup .month-grid td.selected { background: #2563eb; color: white; font-weight: 600; }
+        .dt-popup .dt-nav { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .dt-popup .dt-nav button { background: none; border: 1px solid #e5e7eb; border-radius: 6px; cursor: pointer; padding: 4px 10px; font-size: 0.85rem; color: #374151; }
+        .dt-popup .dt-nav button:hover { background: #f3f4f6; }
+        .autofill-suggestions {
+            position: absolute;
+            z-index: 100;
+            background: white;
+            border: 1px solid #d1d5db;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            max-height: 240px;
+            overflow-y: auto;
+            width: 100%;
+            top: 100%;
+            left: 0;
+            margin-top: 2px;
+        }
+        .autofill-suggestion-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #f3f4f6;
+            font-size: 0.875rem;
+            transition: background 0.15s;
+        }
+        .autofill-suggestion-item:last-child { border-bottom: none; }
+        .autofill-suggestion-item:hover { background-color: #eff6ff; }
+        .autofill-suggestion-item .bank-name { font-weight: 600; color: #1e40af; }
+        .autofill-suggestion-item .bank-detail { color: #6b7280; font-size: 0.8rem; }
+        .cheque-card, .invoice-card {
+            background: white; border-radius: 12px; padding: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+            border-left: 4px solid #e5e7eb; margin-bottom: 10px;
+        }
+        .cheque-card.row-returned { border-left-color: #111827; background: #111827; color: #fff; }
+        .cheque-card.row-pastdue-undeposited { border-left-color: #dc2626; background: #fef2f2; }
+        .cheque-card.row-pastdue-unrealized { border-left-color: #ea580c; background: #fff7ed; }
+        .cheque-card.row-realized { border-left-color: #16a34a; background: #f0fdf4; }
+        .cheque-card.row-deposited { border-left-color: #2563eb; background: #eff6ff; }
+        .cheque-card .card-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+        .cheque-card .card-label { font-size: 0.7rem; color: #6b7280; text-transform: uppercase; letter-spacing: 0.5px; }
+        .cheque-card .card-actions { display: flex; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid #f3f4f6; }
+        @media (max-width: 767px) {
+            .hide-mobile { display: none !important; }
+        }
+        @media (min-width: 768px) {
+            .show-mobile-only { display: none !important; }
+        }
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #report-output, #report-output * {
+                visibility: visible;
+            }
+            #report-output {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- Notification Toast -->
+    <div id="notification" class="fixed top-5 right-5 z-50 p-4 rounded-lg shadow-lg text-white transition-opacity duration-300 opacity-0 hidden">
+        <span id="notification-message"></span>
+    </div>
+
+    <div id="app-container" class="max-w-full px-4 sm:px-6 lg:px-8">
+        
+        <!-- Login Screen -->
+        <div id="login-screen" class="min-h-screen flex items-center justify-center">
+            <div class="w-full max-w-md">
+                <form id="login-form" class="bg-white shadow-md rounded-lg px-8 pt-6 pb-8 mb-4">
+                    <h1 class="text-2xl font-bold text-center text-gray-800 mb-6">Login</h1>
+                    <div class="mb-4">
+                        <label class="block text-gray-700 text-sm font-bold mb-2" for="password">
+                            Password
+                        </label>
+                        <input class="shadow appearance-none border rounded w-full py-2 px-3 text-gray-700 leading-tight focus:outline-none focus:shadow-outline" id="password" type="password" placeholder="******************">
+                        <p id="login-error" class="text-red-500 text-xs italic mt-2 hidden">Incorrect password. Please try again.</p>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <button class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg focus:outline-none focus:shadow-outline w-full" type="submit">
+                            Sign In
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Main Application Content (Initially Hidden) -->
+        <div id="main-content" class="hidden">
+            <!-- Main Selection Screen -->
+            <div id="selection-screen">
+                <div class="min-h-screen flex items-center justify-center">
+                    <div class="text-center">
+                        <h1 class="text-4xl font-bold text-gray-900 mb-4">Signature Holdings Creditors and Cheques Management Hub</h1>
+                        <p class="text-lg text-gray-600 mb-8">Choose a category to manage.</p>
+                        <div class="flex flex-col sm:flex-row gap-4 justify-center">
+                            <button onclick="showView('cheques-view')" class="bg-blue-600 text-white font-bold py-4 px-8 rounded-lg shadow-lg hover:bg-blue-700 transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-blue-300">
+                                Manage Cheques
+                            </button>
+                            <button onclick="showView('invoices-view')" class="bg-green-600 text-white font-bold py-4 px-8 rounded-lg shadow-lg hover:bg-green-700 transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-green-300">
+                                Manage Credit Invoices
+                            </button>
+                             <button onclick="showView('recycle-bin-view')" class="bg-gray-600 text-white font-bold py-4 px-8 rounded-lg shadow-lg hover:bg-gray-700 transition-transform transform hover:scale-105 focus:outline-none focus:ring-4 focus:ring-gray-300">
+                                Recycle Bin
+                            </button>
+                        </div>
+                         <div class="mt-8 text-sm text-gray-500">
+                            <p>Your User ID (for collaboration):</p>
+                            <p id="userIdDisplay" class="font-mono bg-gray-100 p-2 rounded mt-1 inline-block"></p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Cheques View -->
+            <div id="cheques-view" class="hidden">
+                <div class="flex flex-wrap justify-between items-center mb-4 gap-2">
+                    <h2 class="text-3xl font-bold text-gray-900">Received Cheques</h2>
+                    <div class="flex flex-wrap gap-2">
+                        <button onclick="showView('selection-screen')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-300 transition">&larr; Back</button>
+                        <button onclick="openModal('reports-modal', 'cheques')" class="bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 transition">Reports</button>
+                        <button id="main-action-btn" class="bg-yellow-500 hover:bg-yellow-600 cursor-pointer disabled:bg-gray-400 disabled:cursor-not-allowed disabled:hover:bg-gray-400 text-white font-semibold py-2 px-4 rounded-lg transition" disabled>Action</button>
+                        <button onclick="openModal('add-cheque-modal')" class="bg-blue-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-blue-700 transition">Add New Cheque</button>
+                    </div>
+                </div>
+                <!-- Data Management & AI -->
+                <div class="flex flex-wrap gap-4 mb-4 p-4 bg-white rounded-lg shadow items-center">
+                    <button onclick="window.handleImport('cheques')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Import Data</button>
+                    <button onclick="window.handleExport('cheques')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Export Data</button>
+                    <button onclick="window.downloadSample('cheques')" class="text-sm text-blue-600 hover:underline">Download Sample CSV</button>
+                    <button id="cheque-summary-btn" class="bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:opacity-90 transition text-sm ml-auto">✨ Get Financial Summary</button>
+                </div>
+                <!-- Summary Stats -->
+                <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Unrealized</div><div id="total-unrealized" class="text-2xl font-bold text-red-600">Rs 0.00</div></div>
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Undeposited</div><div id="total-undeposited" class="text-2xl font-bold text-orange-600">Rs 0.00</div></div>
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Realized</div><div id="total-realized" class="text-2xl font-bold text-green-600">Rs 0.00</div></div>
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Returned</div><div id="total-returned" class="text-2xl font-bold text-gray-600">Rs 0.00</div></div>
+                </div>
+
+                <!-- Filter & Options -->
+                <div class="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-gray-200 pb-4">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="font-semibold text-sm mr-2">Filter by:</span>
+                        <button data-filter="all" class="filter-btn active bg-blue-100 text-blue-800 font-semibold py-2 px-4 rounded-lg text-sm border border-blue-300">Active Cheques</button>
+                        <button data-filter="upcoming" class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg text-sm">Upcoming</button>
+                        <button data-filter="undeposited" class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg text-sm">Undeposited</button>
+                        <button data-filter="unrealized" class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg text-sm">Unrealized</button>
+                        <button data-filter="realized" class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg text-sm">Realized</button>
+                        <div class="flex items-center gap-2">
+                             <button data-filter="due_on_day" class="filter-btn bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg text-sm">Due on Day:</button>
+                             <input type="date" id="due-on-day-date" class="p-2 border border-gray-300 rounded-lg text-sm">
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <label for="date-format-selector" class="font-semibold text-sm">Date Format:</label>
+                        <select id="date-format-selector" class="p-2 border border-gray-300 rounded-lg text-sm">
+                            <option value="YYYY-MM-DD">Year-Month-Date</option>
+                            <option value="DD/MM/YYYY" selected>Date/Month/Year</option>
+                            <option value="MM/DD/YYYY">Month/Date/Year</option>
+                        </select>
+                    </div>
+                </div>
+
+                <input type="text" id="cheque-search" placeholder="Search by any field..." class="w-full p-2 mb-4 border border-gray-300 rounded-lg">
+                <div class="overflow-x-auto bg-white rounded-lg shadow hide-mobile">
+                    <table class="w-full text-sm text-left" id="cheques-table">
+                        <thead id="cheques-table-head" class="bg-gray-100 text-gray-700 uppercase text-xs">
+                            <tr>
+                                <th class="table-header"><input type="checkbox" id="select-all-cheques"></th>
+                                <th class="table-header" data-sort-key="chequeNumber">Cheque #<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="type">Type<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="issuingParty">Issuing Party<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="accountNumber">Account No<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="accountName">Account Name<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="bankCode">Bank/Branch/Code<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="amount">Amount<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="dueDate">Due Date<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="collectedDate">Collected<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="depositDate">Deposited? <div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="depositDate">Deposited Date<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="realized">Realized<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="invoiceNo">Invoice #<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="receiptNo">Receipt #<div class="resizer"></div></th>
+                                <th class="table-header">Status<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="collectedAgent">Agent<div class="resizer"></div></th>
+                                <th class="table-header">Notes<div class="resizer"></div></th>
+                                <th class="table-header">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cheques-table-body"></tbody>
+                        <tfoot id="cheques-table-foot" class="bg-gray-100 font-bold">
+                            <!-- This will be populated by JS -->
+                        </tfoot>
+                    </table>
+                </div>
+                <div id="cheque-cards" class="show-mobile-only space-y-2 mt-4"></div>
+            </div>
+
+            <!-- Invoices View -->
+            <div id="invoices-view" class="hidden">
+                 <div class="flex flex-wrap justify-between items-center mb-6 gap-2">
+                    <h2 class="text-3xl font-bold text-gray-900">Credit Invoices</h2>
+                     <div class="flex flex-wrap gap-2">
+                        <button onclick="showView('selection-screen')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-300 transition">&larr; Back</button>
+                        <button onclick="openModal('reports-modal', 'invoices')" class="bg-purple-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-purple-700 transition">Reports</button>
+                        <button onclick="openModal('add-invoice-modal')" class="bg-green-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-700 transition">Add New Invoice</button>
+                    </div>
+                </div>
+                <!-- Data Management & AI -->
+                <div class="flex flex-wrap gap-4 mb-4 p-4 bg-white rounded-lg shadow items-center">
+                    <button onclick="window.handleImport('invoices')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Import Data</button>
+                    <button onclick="window.handleExport('invoices')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Export Data</button>
+                    <button onclick="window.downloadSample('invoices')" class="text-sm text-blue-600 hover:underline">Download Sample CSV</button>
+                    <button id="invoice-summary-btn" class="bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:opacity-90 transition text-sm ml-auto">✨ Get Financial Summary</button>
+                </div>
+                <!-- Summary Stats -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Paid</div><div id="total-invoice-paid" class="text-2xl font-bold text-green-600">Rs 0.00</div></div>
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Total Amount Due</div><div id="total-invoice-due" class="text-2xl font-bold text-orange-600">Rs 0.00</div></div>
+                    <div class="bg-white p-4 rounded-lg shadow"><div class="text-sm font-medium text-gray-500">Overdue 30+ Days</div><div id="total-invoice-overdue" class="text-2xl font-bold text-red-600">Rs 0.00</div></div>
+                </div>
+                 <input type="text" id="invoice-search" placeholder="Search invoices..." class="w-full p-2 mb-4 border border-gray-300 rounded-lg">
+                <div class="overflow-x-auto bg-white rounded-lg shadow hide-mobile">
+                    <table class="w-full text-sm text-left" id="invoices-table">
+                        <thead id="invoices-table-head" class="bg-gray-100 text-gray-700 uppercase text-xs">
+                            <tr>
+                                <th class="table-header" data-sort-key="invoiceNumber">Invoice #</th><th class="table-header" data-sort-key="issuingParty">Issuing Party</th><th class="table-header" data-sort-key="amount">Amount</th><th class="table-header" data-sort-key="receivedDate">Received Date</th><th class="table-header">Payment Status</th><th class="table-header">Amount Due</th><th class="table-header">Overdue</th><th class="table-header">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="invoices-table-body"></tbody>
+                    </table>
+                </div>
+                <div id="invoice-cards" class="show-mobile-only space-y-2 mt-4"></div>
+            </div>
+
+            <!-- Recycle Bin View -->
+            <div id="recycle-bin-view" class="hidden">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-3xl font-bold text-gray-900">Recycle Bin</h2>
+                    <button onclick="showView('selection-screen')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-4 rounded-lg hover:bg-gray-300 transition">&larr; Back</button>
+                </div>
+                
+                <div class="mb-8">
+                    <h3 class="text-xl font-semibold mb-4 text-gray-800">Deleted Cheques</h3>
+                    <div class="overflow-x-auto bg-white rounded-lg shadow">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-gray-100 text-gray-700 uppercase text-xs">
+                                <tr>
+                                    <th class="table-header">Cheque #</th><th class="table-header">Issuing Party</th><th class="table-header">Amount</th><th class="table-header">Due Date</th><th class="table-header">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deleted-cheques-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div>
+                    <h3 class="text-xl font-semibold mb-4 text-gray-800">Deleted Invoices</h3>
+                     <div class="overflow-x-auto bg-white rounded-lg shadow">
+                        <table class="w-full text-sm text-left">
+                            <thead class="bg-gray-100 text-gray-700 uppercase text-xs">
+                                <tr>
+                                    <th class="table-header">Invoice #</th><th class="table-header">Issuing Party</th><th class="table-header">Amount</th><th class="table-header">Received Date</th><th class="table-header">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="deleted-invoices-table-body"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <input type="file" id="csv-import-input" accept=".csv" class="hidden">
+
+    <!-- Datalists for autocomplete -->
+    <datalist id="shop-names-list"></datalist>
+    
+
+    <!-- Modals -->
+    <div id="add-cheque-modal" class="fixed inset-0 z-50 hidden items-start justify-center modal-backdrop overflow-y-auto pt-10">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-lg my-8">
+            <h3 class="text-2xl font-bold mb-6">Add New Cheque</h3>
+            <form id="add-cheque-form" class="space-y-4">
+                <div class="space-y-2">
+                    <label class="form-label">Link Invoices (Optional)</label>
+                    <input type="text" id="invoice-link-search" placeholder="Search invoices by # or party..." class="w-full p-2 border rounded-lg mb-2">
+                    <div id="invoice-linking-container" class="max-h-40 overflow-y-auto border rounded-lg p-3 bg-gray-50 space-y-2">
+                        <!-- Invoice checkboxes will be populated here -->
+                    </div>
+                </div>
+                <div><label class="form-label">Cheque Number</label><input type="text" name="chequeNumber" placeholder="Cheque Number" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Type</label><select name="type" class="w-full p-3 border rounded-lg" required><option value="" disabled selected>Select Type</option><option value="Company">Company</option><option value="Cash">Cash</option><option value="3rd Party">3rd Party</option></select></div>
+                <div style="position:relative"><label class="form-label">Issuing Party</label><input type="text" name="issuingParty" placeholder="Issuing Party" class="w-full p-3 border rounded-lg" required list="shop-names-list" autocomplete="off"><div id="bank-suggestions" class="autofill-suggestions hidden"></div></div>
+                <div><label class="form-label">Account Number</label><input type="text" name="accountNumber" placeholder="Account Number" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Account Name</label><input type="text" name="accountName" placeholder="Account Name" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Name</label><input type="text" name="bankName" placeholder="Bank Name (e.g., BOC)" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Branch</label><input type="text" name="bankBranch" placeholder="Bank Branch (e.g., Colombo)" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Code</label><input type="text" name="bankCode" placeholder="Bank Code (e.g., 7010)" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Branch Code</label><input type="text" name="branchCode" placeholder="Branch Code (e.g., 001)" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" placeholder="Amount" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Due Date</label><div class="dt-wrap"><input type="date" name="dueDate" class="w-full p-3 border rounded-lg" required><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Collected Date</label><div class="dt-wrap"><input type="date" name="collectedDate" class="w-full p-3 border rounded-lg"><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Deposited Date</label><div class="dt-wrap"><input type="date" name="depositDate" class="w-full p-3 border rounded-lg"><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Realized Status</label><select name="realized" class="w-full p-3 border rounded-lg"><option value="No">No</option><option value="Yes">Yes</option><option value="Returned">Returned</option></select></div>
+                <div><label class="form-label">Deposit Bank</label><select name="depositBank" class="w-full p-3 border rounded-lg"><option value="">None</option><option value="NTB">NTB</option><option value="Peoples">Peoples</option><option value="Other">Other</option></select></div>
+                <div>
+                    <label class="form-label">Collected Agent</label>
+                    <select name="collectedAgent" class="w-full p-3 border rounded-lg">
+                        <!-- Options populated by JS -->
+                    </select>
+                </div>
+                <div id="other-collected-agent-container" class="hidden">
+                    <label class="form-label">New Agent Name</label>
+                    <input type="text" name="otherCollectedAgent" placeholder="Enter new name" class="w-full p-3 border rounded-lg">
+                </div>
+                <div><label class="form-label">Sales Invoice # (For reference only)</label><input type="text" name="invoiceNo" placeholder="Sales Invoice Numbers" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Sales Receipt # (Optional)</label><input type="text" name="receiptNo" placeholder="Sales Receipt Number" class="w-full p-3 border rounded-lg"></div>
+                <div class="flex justify-between items-center gap-4 pt-4">
+                    <button type="button" onclick="document.getElementById('add-cheque-form').reset(); document.getElementById('other-collected-agent-container').classList.add('hidden'); document.getElementById('bank-suggestions').classList.add('hidden');" class="bg-red-100 text-red-700 font-semibold py-2 px-4 rounded-lg hover:bg-red-200 transition text-sm">Clear Fields</button>
+                    <div class="flex gap-4">
+                        <button type="button" onclick="closeModal('add-cheque-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                        <button type="submit" class="bg-blue-600 text-white font-semibold py-2 px-6 rounded-lg">Save</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Edit Cheque Modal -->
+    <div id="edit-cheque-modal" class="fixed inset-0 z-50 hidden items-start justify-center modal-backdrop overflow-y-auto pt-10">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-lg my-8">
+            <h3 class="text-2xl font-bold mb-6">Edit Cheque</h3>
+            <form id="edit-cheque-form" class="space-y-4">
+                <input type="hidden" name="id">
+                <div class="space-y-2">
+                    <label class="form-label">Linked Invoices</label>
+                    <div id="edit-invoice-linking-container" class="max-h-40 overflow-y-auto border rounded-lg p-3 bg-gray-50 space-y-2">
+                        <!-- Invoice checkboxes will be populated here -->
+                    </div>
+                </div>
+                <!-- Resolution section for returned cheques -->
+                <div id="resolution-section" class="hidden p-4 border-l-4 border-orange-400 bg-orange-50 rounded-md">
+                    <h4 class="font-bold text-orange-800 mb-2">Returned Cheque</h4>
+                    <p class="text-sm text-orange-700 mb-4">This cheque was returned. You can resolve this by recording a new payment or replacement.</p>
+                    <button type="button" id="resolve-cheque-btn" class="w-full bg-orange-500 text-white font-semibold py-2 px-4 rounded-lg hover:bg-orange-600">Resolve</button>
+                </div>
+
+                <div><label class="form-label">Cheque Number</label><input type="text" name="chequeNumber" placeholder="Cheque Number" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Type</label><select name="type" class="w-full p-3 border rounded-lg" required><option value="Company">Company</option><option value="Cash">Cash</option><option value="3rd Party">3rd Party</option></select></div>
+                <div><label class="form-label">Issuing Party</label><input type="text" name="issuingParty" placeholder="Issuing Party" class="w-full p-3 border rounded-lg" required list="shop-names-list"></div>
+                <div><label class="form-label">Account Number</label><input type="text" name="accountNumber" placeholder="Account Number" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Account Name</label><input type="text" name="accountName" placeholder="Account Name" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Name</label><input type="text" name="bankName" placeholder="Bank Name" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Branch</label><input type="text" name="bankBranch" placeholder="Bank Branch" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Bank Code</label><input type="text" name="bankCode" placeholder="Bank Code" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Branch Code</label><input type="text" name="branchCode" placeholder="Branch Code" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" placeholder="Amount" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Due Date</label><div class="dt-wrap"><input type="date" name="dueDate" class="w-full p-3 border rounded-lg" required><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Collected Date</label><div class="dt-wrap"><input type="date" name="collectedDate" class="w-full p-3 border rounded-lg"><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Deposited Date</label><div class="dt-wrap"><input type="date" name="depositDate" class="w-full p-3 border rounded-lg"><button type="button" class="dt-btn" tabindex="-1">📅</button></div><div class="dt-popup hidden"></div></div>
+                <div><label class="form-label">Realized Status</label><select name="realized" class="w-full p-3 border rounded-lg"><option value="No">No</option><option value="Yes">Yes</option><option value="Returned">Returned</option><option value="Resolved">Resolved</option></select></div>
+                <div><label class="form-label">Deposit Bank</label><select name="depositBank" class="w-full p-3 border rounded-lg"><option value="">None</option><option value="NTB">NTB</option><option value="Peoples">Peoples</option><option value="Other">Other</option></select></div>
+                 <div>
+                    <label class="form-label">Collected Agent</label>
+                    <select name="collectedAgent" class="w-full p-3 border rounded-lg">
+                        <!-- Options populated by JS -->
+                    </select>
+                </div>
+                <div id="edit-other-collected-agent-container" class="hidden">
+                    <label class="form-label">New Agent Name</label>
+                    <input type="text" name="otherCollectedAgent" placeholder="Enter new name" class="w-full p-3 border rounded-lg">
+                </div>
+                <div><label class="form-label">Sales Invoice # (Optional)</label><input type="text" name="invoiceNo" placeholder="Sales Invoice Number" class="w-full p-3 border rounded-lg"></div>
+                <div><label class="form-label">Sales Receipt # (Optional)</label><input type="text" name="receiptNo" placeholder="Sales Receipt Number" class="w-full p-3 border rounded-lg"></div>
+                <div class="flex justify-between items-center gap-4 pt-4 border-t mt-4">
+                     <button type="button" id="draft-returned-cheque-btn" class="bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold py-2 px-6 rounded-lg hidden">✨ Draft Reminder</button>
+                    <div class="flex justify-end gap-4 ml-auto">
+                        <button type="button" onclick="closeModal('edit-cheque-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                        <button type="submit" class="bg-blue-600 text-white font-semibold py-2 px-6 rounded-lg">Update</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="add-invoice-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop"><div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-lg"><h3 class="text-2xl font-bold mb-6">Add New Invoice</h3><form id="add-invoice-form" class="space-y-4"><input type="text" name="invoiceNumber" placeholder="Invoice Number" class="w-full p-3 border rounded-lg" required><input type="text" name="issuingParty" placeholder="Issuing Party" class="w-full p-3 border rounded-lg" required list="shop-names-list"><input type="number" step="0.01" name="amount" placeholder="Amount" class="w-full p-3 border rounded-lg" required><input type="date" name="receivedDate" class="w-full p-3 border rounded-lg" required>
+        <div>
+            <label class="form-label">Sales Person</label>
+            <select name="salesPerson" class="w-full p-3 border rounded-lg">
+                <!-- Options populated by JS -->
+            </select>
+        </div>
+        <div id="other-sales-person-container" class="hidden">
+            <label class="form-label">New Sales Person Name</label>
+            <input type="text" name="otherSalesPerson" placeholder="Enter new name" class="w-full p-3 border rounded-lg">
+        </div>
+        <input type="text" name="note" placeholder="Note" class="w-full p-3 border rounded-lg"><div class="flex justify-end gap-4 pt-4"><button type="button" onclick="closeModal('add-invoice-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button><button type="submit" class="bg-green-600 text-white font-semibold py-2 px-6 rounded-lg">Save</button></div></form></div></div>
+    
+    <!-- Edit Invoice Modal -->
+    <div id="edit-invoice-modal" class="fixed inset-0 z-50 hidden items-start justify-center modal-backdrop overflow-y-auto pt-10">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-lg my-8">
+            <h3 class="text-2xl font-bold mb-6">Edit Invoice</h3>
+            <form id="edit-invoice-form" class="space-y-4">
+                <input type="hidden" name="id">
+                <div><label class="form-label">Invoice Number</label><input type="text" name="invoiceNumber" placeholder="Invoice Number" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Issuing Party</label><input type="text" name="issuingParty" placeholder="Issuing Party" class="w-full p-3 border rounded-lg" required list="shop-names-list"></div>
+                <div><label class="form-label">Amount</label><input type="number" step="0.01" name="amount" placeholder="Amount" class="w-full p-3 border rounded-lg" required></div>
+                <div><label class="form-label">Received Date</label><input type="date" name="receivedDate" class="w-full p-3 border rounded-lg" required></div>
+                <div>
+                    <label class="form-label">Sales Person</label>
+                    <select name="salesPerson" class="w-full p-3 border rounded-lg">
+                        <!-- Options populated by JS -->
+                    </select>
+                </div>
+                <div id="edit-other-sales-person-container" class="hidden">
+                    <label class="form-label">New Sales Person Name</label>
+                    <input type="text" name="otherSalesPerson" placeholder="Enter new name" class="w-full p-3 border rounded-lg">
+                </div>
+                <div><label class="form-label">Note</label><input type="text" name="note" placeholder="Note" class="w-full p-3 border rounded-lg"></div>
+                <div class="flex justify-end gap-4 pt-4">
+                    <button type="button" onclick="closeModal('edit-invoice-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                    <button type="submit" class="bg-green-600 text-white font-semibold py-2 px-6 rounded-lg">Update</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <div id="manage-invoice-modal" class="fixed inset-0 z-50 hidden items-start justify-center modal-backdrop overflow-y-auto pt-10">
+        <div class="bg-white rounded-lg shadow-2xl p-8 w-full max-w-2xl my-8">
+            <h3 class="text-2xl font-bold mb-2">Manage Invoice #<span id="manage-invoice-number"></span></h3>
+            <p class="text-gray-600 mb-4" id="manage-invoice-party"></p>
+            <div class="grid grid-cols-3 gap-4 mb-6 text-center">
+                <div class="bg-gray-100 p-3 rounded-lg"><div class="text-sm text-gray-500">Total Amount</div><div class="text-xl font-bold" id="manage-invoice-total"></div></div>
+                <div class="bg-green-100 p-3 rounded-lg"><div class="text-sm text-green-700">Total Paid</div><div class="text-xl font-bold text-green-800" id="manage-invoice-paid"></div></div>
+                <div class="bg-red-100 p-3 rounded-lg"><div class="text-sm text-red-700">Amount Due</div><div class="text-xl font-bold text-red-800" id="manage-invoice-due"></div></div>
+            </div>
+            <div class="mb-6">
+                <h4 class="font-semibold mb-2">Payments</h4>
+                <div id="payments-list" class="max-h-48 overflow-y-auto space-y-2"></div>
+            </div>
+            <form id="add-payment-form" class="p-4 border-t">
+                <input type="hidden" name="invoiceId">
+                <h4 class="font-semibold mb-4">Add New Payment</h4>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <input type="number" step="0.01" name="paymentAmount" placeholder="Amount" class="w-full p-3 border rounded-lg" required>
+                    <select name="paymentMethod" class="w-full p-3 border rounded-lg" required><option value="Cash">Cash</option><option value="Cheque">Cheque</option><option value="Bank Transfer">Bank Transfer</option></select>
+                    <input type="date" name="paymentDate" class="w-full p-3 border rounded-lg" required>
+                    <input type="text" name="paymentNote" placeholder="Reference / Cheque #" class="w-full p-3 border rounded-lg">
+                </div>
+                <div class="text-right mt-4"><button type="submit" class="bg-green-600 text-white font-semibold py-2 px-6 rounded-lg">Add Payment</button></div>
+            </form>
+            <div class="flex justify-between items-center gap-4 pt-4 border-t mt-4">
+                <button type="button" id="draft-reminder-btn" class="bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold py-2 px-6 rounded-lg hidden">✨ Draft Reminder</button>
+                <button type="button" onclick="closeModal('manage-invoice-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Action Modal -->
+    <div id="cheque-action-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-md">
+            <h3 class="text-2xl font-bold mb-6">Actions</h3>
+            <div class="space-y-3">
+                <button onclick="window.handleAction('edit')" class="w-full text-left p-3 bg-gray-100 hover:bg-blue-100 rounded-lg">Edit Selected</button>
+                <button onclick="window.handleAction('realize')" class="w-full text-left p-3 bg-gray-100 hover:bg-green-100 rounded-lg">Mark as Realized</button>
+                <button onclick="window.handleAction('unrealize')" class="w-full text-left p-3 bg-gray-100 hover:bg-orange-100 rounded-lg">Mark as Unrealized</button>
+                <button onclick="window.handleAction('deposit')" class="w-full text-left p-3 bg-gray-100 hover:bg-green-100 rounded-lg">Mark as Deposited...</button>
+                <button onclick="window.handleAction('undeposit')" class="w-full text-left p-3 bg-gray-100 hover:bg-yellow-100 rounded-lg">Mark as Undeposited</button>
+                <button onclick="window.handleAction('delete')" class="w-full text-left p-3 bg-gray-100 hover:bg-red-100 rounded-lg text-red-700">Delete Selected</button>
+                <hr class="border-gray-200">
+                <button onclick="window.handleAction('pd_schedule')" class="w-full text-left p-3 bg-indigo-100 hover:bg-indigo-200 rounded-lg text-indigo-800 font-semibold">📋 Generate PD Schedule from Selected</button>
+            </div>
+             <div class="flex justify-end gap-4 pt-6">
+                <button type="button" onclick="closeModal('cheque-action-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Deposit Details Modal -->
+    <div id="deposit-details-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-md">
+            <h3 class="text-2xl font-bold mb-6">Deposit Details</h3>
+            <form id="deposit-details-form">
+                <div class="space-y-4">
+                    <div><label class="form-label">Deposited Date</label><input type="date" name="depositDate" class="w-full p-3 border rounded-lg" required></div>
+                    <div><label class="form-label">Deposit To Bank</label><select name="depositBank" class="w-full p-3 border rounded-lg" required><option value="" disabled selected>Select Bank</option><option value="NTB">NTB</option><option value="Peoples">Peoples</option><option value="Other">Other</option></select></div>
+                </div>
+                <div class="flex justify-end gap-4 pt-6">
+                    <button type="button" onclick="closeModal('deposit-details-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                    <button type="submit" class="bg-green-600 text-white font-semibold py-2 px-6 rounded-lg">Confirm Deposit</button>
+                </div>
+            </form>
+        </div>
+    </div>
+    
+    <!-- Notes Modal -->
+    <div id="notes-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-lg">
+            <h3 class="text-2xl font-bold mb-4">Notes for Cheque #<span id="notes-cheque-number"></span></h3>
+            <div id="notes-list" class="h-64 overflow-y-auto bg-gray-50 p-4 rounded-lg mb-4 space-y-3"></div>
+            <form id="add-note-form">
+                <input type="hidden" name="chequeId">
+                <textarea name="noteText" placeholder="Add a new note..." class="w-full p-3 border rounded-lg" required></textarea>
+                <div class="flex justify-end gap-4 pt-4">
+                    <button type="button" onclick="closeModal('notes-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
+                    <button type="submit" class="bg-blue-600 text-white font-semibold py-2 px-6 rounded-lg">Add Note</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Cheque Resolution Modal -->
+    <div id="cheque-resolution-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-md">
+            <h3 class="text-2xl font-bold mb-6">Resolve Returned Cheque</h3>
+            <form id="cheque-resolution-form">
+                <input type="hidden" name="chequeId">
+                <div class="space-y-4">
+                    <div>
+                        <label class="form-label">Resolution Method</label>
+                        <select name="resolutionType" class="w-full p-3 border rounded-lg" required>
+                            <option value="Money Received">Money Received (Cash/Transfer)</option>
+                            <option value="Replacement Cheque">Replacement Cheque</option>
+                        </select>
+                    </div>
+                     <div>
+                        <label class="form-label">Note / New Cheque #</label>
+                        <input type="text" name="resolutionNote" placeholder="Add details..." class="w-full p-3 border rounded-lg" required>
+                    </div>
+                </div>
+                <div class="flex justify-end gap-4 pt-6">
+                    <button type="button" onclick="closeModal('cheque-resolution-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                    <button type="submit" class="bg-orange-500 text-white font-semibold py-2 px-6 rounded-lg">Save Resolution</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+
+    <!-- Reports Modal -->
+    <div id="reports-modal" class="fixed inset-0 z-50 hidden items-start justify-center modal-backdrop overflow-y-auto pt-10">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-4xl my-4 sm:my-8">
+            <div class="flex justify-between items-center mb-6">
+                <h3 class="text-2xl font-bold" id="reports-title">Generate Report</h3>
+                <div>
+                    <button onclick="window.exportReportAsExcel()" class="bg-green-700 text-white font-semibold py-2 px-4 rounded-lg hover:bg-green-800 transition">Export as Excel</button>
+                    <button onclick="window.exportReportAsPDF()" class="bg-gray-700 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-800 transition ml-2">Export as PDF</button>
+                    <button onclick="window.exportReportAsWord()" class="bg-blue-700 text-white font-semibold py-2 px-4 rounded-lg hover:bg-blue-800 transition ml-2">Export as Word</button>
+                </div>
+            </div>
+            <form id="reports-form" class="grid grid-cols-1 md:grid-cols-4 gap-4 p-4 border rounded-lg bg-gray-50 mb-6">
+                <div id="report-type-container">
+                    <label class="form-label">Report Type</label>
+                    <select name="reportType" id="report-type-selector" class="w-full p-2 border rounded-lg">
+                        
+                    </select>
+                </div>
+                <div id="report-deposit-bank-container" class="hidden">
+                    <label class="form-label">Deposit Bank</label>
+                    <select name="reportDepositBank" class="w-full p-2 border rounded-lg">
+                        <option value="">All Banks</option>
+                        <option value="none">None / Not Specified</option>
+                        <option value="NTB">NTB</option>
+                        <option value="Peoples">Peoples</option>
+                        <option value="Other">Other</option>
+                    </select>
+                </div>
+                <div><label class="form-label">Start Date</label><input type="date" name="startDate" class="w-full p-2 border rounded-lg"></div>
+                <div><label class="form-label">End Date</label><input type="date" name="endDate" class="w-full p-2 border rounded-lg"></div>
+                <div>
+                    <label class="form-label">Sort Order</label>
+                    <select name="sortOrder" class="w-full p-2 border rounded-lg">
+                        <option value="desc">Descending (Newest First)</option>
+                        <option value="asc">Ascending (Oldest First)</option>
+                    </select>
+                </div>
+                <div id="pd-header-fields" class="hidden col-span-1 md:col-span-4 grid grid-cols-1 md:grid-cols-4 gap-4 p-3 bg-blue-50 rounded-lg">
+                    <div><label class="form-label">Company Name</label><input type="text" name="pdCompanyName" value="Signature Holdings (PVT) Ltd" class="w-full p-2 border rounded-lg bg-gray-100" readonly></div>
+                    <div><label class="form-label">Account Number</label><input type="text" name="pdAccountNumber" placeholder="Enter account number" class="w-full p-2 border rounded-lg"></div>
+                    <div><label class="form-label">Branch</label><input type="text" name="pdBranch" placeholder="Enter branch" class="w-full p-2 border rounded-lg"></div>
+                    <div><label class="form-label">Deposit Bank</label><select name="pdDepositBank" class="w-full p-2 border rounded-lg"><option value="">Select</option><option value="NTB">NTB</option><option value="Peoples">Peoples</option><option value="Other">Other</option></select></div>
+                    <div><label class="form-label">Date</label><input type="date" name="pdDate" class="w-full p-2 border rounded-lg"></div>
+                </div>
+            </form>
+            <div id="report-output" class="overflow-x-auto">
+                <h4 class="text-xl font-bold mb-2">Report Results</h4>
+                <p id="report-summary" class="text-gray-600 mb-4">Total Amount: Rs 0.00</p>
+                <table class="w-full text-sm text-left text-gray-600">
+                    <thead id="report-table-head" class="bg-gray-100"></thead>
+                    <tbody id="report-table-body"></tbody>
+                </table>
+            </div>
+             <div class="flex justify-end gap-4 pt-6">
+                <button type="button" onclick="closeModal('reports-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Confirmation Modal -->
+    <div id="confirmation-modal" class="fixed inset-0 z-50 hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-4 sm:p-8 w-full sm:max-w-md">
+            <h3 id="confirmation-title" class="text-2xl font-bold mb-4">Confirm Action</h3>
+            <p id="confirmation-message" class="text-gray-600 mb-6">Are you sure you want to proceed?</p>
+            <div class="flex justify-end gap-4">
+                <button id="confirm-cancel-btn" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
+                <button id="confirm-ok-btn" class="bg-red-600 text-white font-semibold py-2 px-6 rounded-lg">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Gemini Modal -->
+    <div id="gemini-modal" class="fixed inset-0 z-[60] hidden items-center justify-center modal-backdrop">
+        <div class="bg-white rounded-lg shadow-2xl p-8 w-full max-w-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h3 id="gemini-modal-title" class="text-2xl font-bold flex items-center gap-2">✨ AI Assistant</h3>
+                <button type="button" onclick="closeModal('gemini-modal')" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+            </div>
+            <div id="gemini-modal-content" class="h-64 overflow-y-auto bg-gray-50 p-4 rounded-lg mb-4 space-y-3 text-gray-700 leading-relaxed">
+                <!-- Loading indicator and content will go here -->
+            </div>
+            <div class="flex justify-end gap-4 pt-4">
+                <button id="gemini-copy-btn" class="bg-gray-600 text-white font-semibold py-2 px-6 rounded-lg">Copy Text</button>
+                <button type="button" onclick="closeModal('gemini-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
+            </div>
+        </div>
+    </div>
+
+
+    <script type="module">
+        // --- Firebase v11 Modular Imports ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDocs, addDoc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, writeBatch, arrayUnion } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- PRE-LOADED DATA (NOW EMPTY) ---
+        const initialChequesData = [];
+        const initialInvoicesData = [];
+
+        // --- Firebase Configuration ---
+        // These will be populated by the environment
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "AIzaSyCBOe3c9ckumD8EZzolslwAX5TGzN4Y1tI", authDomain: "creditcheques-9900d.firebaseapp.com", projectId: "creditcheques-9900d", storageBucket: "creditcheques-9900d.appspot.com", messagingSenderId: "813953815516", appId: "1:813953815516:web:8e0d2329a8de3d06b67519" };
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'cheque-invoice-manager-app';
+
+        // --- Firebase Initialization Variables ---
+        let app, auth, db;
+        let userId = null;
+        let chequesCollectionRef, invoicesCollectionRef;
+        let chequesUnsubscribe, invoicesUnsubscribe;
+        let allCheques = [];
+        let deletedCheques = [];
+        let allInvoices = [];
+        let deletedInvoices = [];
+        let chequeSortState = { key: 'dueDate', direction: 'asc' };
+        let invoiceSortState = { key: 'receivedDate', direction: 'asc' };
+        let activeFilter = 'all';
+        let filterDate = new Date().toISOString().split('T')[0];
+        let currentDateFormat = 'DD/MM/YYYY';
+        const initialSalesAgents = ['Dishan', 'Dad', 'Charuka'];
+
+
+        // --- Authentication ---
+        function initializeAppLogic() {
+            app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+            
+            onAuthStateChanged(auth, async (user) => {
+                if (user) {
+                    userId = user.uid;
+                    document.getElementById('login-screen').style.display = 'none';
+                    document.getElementById('main-content').style.display = 'block';
+                    document.getElementById('userIdDisplay').textContent = userId;
+                    setupCollections();
+                    await seedInitialData();
+                    setupListeners();
+                } else {
+                    document.getElementById('login-screen').style.display = 'flex';
+                    document.getElementById('main-content').style.display = 'none';
+                }
+            });
+
+            (async () => {
+                try {
+                    if (!auth.currentUser) {
+                         if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                            await signInWithCustomToken(auth, __initial_auth_token);
+                        } else {
+                            await signInAnonymously(auth);
+                        }
+                    }
+                } catch (error) {
+                    console.error("Error during sign-in:", error);
+                    showNotification("Could not connect to the authentication service.", "error");
+                }
+            })();
+        }
+
+        function setupCollections() {
+            chequesCollectionRef = collection(db, `artifacts/${appId}/public/data/cheques`);
+            invoicesCollectionRef = collection(db, `artifacts/${appId}/public/data/invoices`);
+        }
+
+        async function seedInitialData() {
+            try {
+                const chequesSnapshot = await getDocs(chequesCollectionRef);
+                if (chequesSnapshot.empty && initialChequesData.length > 0) {
+                    const batch = writeBatch(db);
+                    initialChequesData.forEach(chequeData => {
+                        const docRef = doc(chequesCollectionRef); // Create a new doc with a random ID
+                        batch.set(docRef, chequeData);
+                    });
+                    await batch.commit();
+                }
+                const invoicesSnapshot = await getDocs(invoicesCollectionRef);
+                if (invoicesSnapshot.empty && initialInvoicesData.length > 0) {
+                    const batch = writeBatch(db);
+                    initialInvoicesData.forEach(invoiceData => {
+                        const docRef = doc(invoicesCollectionRef);
+                        batch.set(docRef, invoiceData);
+                    });
+                    await batch.commit();
+                }
+            } catch (error) {
+                console.error("Error seeding data: ", error);
+                showNotification("Could not connect to the database to load initial data.", "error");
+            }
+        }
+
+        function setupListeners() {
+            if (chequesUnsubscribe) chequesUnsubscribe();
+            chequesUnsubscribe = onSnapshot(chequesCollectionRef, (snapshot) => {
+                const allData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                allCheques = allData.filter(c => !c.isDeleted);
+                deletedCheques = allData.filter(c => c.isDeleted);
+                renderCheques();
+                updateDatalists();
+                populateAgentDropdowns();
+                renderDeletedItems();
+            }, (error) => {
+                console.error("Error listening to cheques collection:", error);
+                showNotification("Error fetching cheque data. Please refresh.", "error");
+            });
+
+            if (invoicesUnsubscribe) invoicesUnsubscribe();
+            invoicesUnsubscribe = onSnapshot(invoicesCollectionRef, (snapshot) => {
+                const allData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                allInvoices = allData.filter(i => !i.isDeleted);
+                deletedInvoices = allData.filter(i => i.isDeleted);
+                renderInvoices();
+                updateDatalists();
+                populateAgentDropdowns();
+                populateInvoiceCheckboxes();
+                renderDeletedItems();
+            }, (error) => {
+                console.error("Error listening to invoices collection:", error);
+                showNotification("Error fetching invoice data. Please refresh.", "error");
+            });
+        }
+        
+        function updateDatalists() {
+            const chequeShops = allCheques.map(c => c.issuingParty);
+            const invoiceShops = allInvoices.map(i => i.issuingParty);
+            const uniqueShops = [...new Set([...chequeShops, ...invoiceShops])].filter(Boolean);
+            document.getElementById('shop-names-list').innerHTML = uniqueShops.map(shop => `<option value="${shop}"></option>`).join('');
+        }
+
+        function populateAgentDropdowns() {
+            const chequeAgents = allCheques.map(c => c.collectedAgent);
+            const invoiceSalesPeople = allInvoices.map(i => i.salesPerson);
+            const allNames = [...new Set([...initialSalesAgents, ...chequeAgents, ...invoiceSalesPeople])].filter(Boolean).sort();
+
+            const addChequeDropdown = document.querySelector('#add-cheque-form [name="collectedAgent"]');
+            const editChequeDropdown = document.querySelector('#edit-cheque-form [name="collectedAgent"]');
+            const addInvoiceDropdown = document.querySelector('#add-invoice-form [name="salesPerson"]');
+            const editInvoiceDropdown = document.querySelector('#edit-invoice-form [name="salesPerson"]');
+
+            const optionsHTML = allNames.map(name => `<option value="${name}">${name}</option>`).join('') + '<option value="Other">-- Add New --</option>';
+
+            addChequeDropdown.innerHTML = `<option value="">Select Agent</option>` + optionsHTML;
+            editChequeDropdown.innerHTML = `<option value="">Select Agent</option>` + optionsHTML;
+            addInvoiceDropdown.innerHTML = `<option value="">Select Sales Person</option>` + optionsHTML;
+            editInvoiceDropdown.innerHTML = `<option value="">Select Sales Person</option>` + optionsHTML;
+        }
+        
+        function populateInvoiceCheckboxes() {
+            const searchTerm = document.getElementById('invoice-link-search') ? document.getElementById('invoice-link-search').value.toLowerCase() : '';
+            
+            const uncollectedInvoices = allInvoices.filter(inv => {
+                const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                return totalPaid < parseFloat(inv.amount || 0);
+            }).sort((a,b) => new Date(a.receivedDate) - new Date(b.receivedDate));
+
+            // NEW Filter logic
+            const filteredInvoices = uncollectedInvoices.filter(inv => {
+                if (!searchTerm) return true;
+                return inv.invoiceNumber.toLowerCase().includes(searchTerm) || inv.issuingParty.toLowerCase().includes(searchTerm);
+            });
+
+            const container = document.getElementById('invoice-linking-container');
+            if (filteredInvoices.length === 0) {
+                container.innerHTML = `<p class="text-gray-500 text-sm">No open invoices match your search.</p>`;
+                return;
+            }
+
+            container.innerHTML = filteredInvoices.map(inv => {
+                 const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                 const amountDue = parseFloat(inv.amount || 0) - totalPaid;
+                return `
+                    <label class="flex items-center gap-3 p-2 rounded-md hover:bg-gray-100 cursor-pointer">
+                        <input type="checkbox" name="linkedInvoices" value="${inv.id}" data-due="${amountDue}" data-number="${inv.invoiceNumber}" data-issuing-party="${inv.issuingParty}" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500">
+                        <span class="text-sm">
+                            <strong>#${inv.invoiceNumber}</strong> - ${inv.issuingParty} (Due: Rs ${amountDue.toLocaleString()})
+                        </span>
+                    </label>
+                `;
+            }).join('');
+        }
+
+        function formatDate(dateString, format) {
+            if (!dateString) return 'N/A';
+            const date = new Date(dateString + 'T00:00:00');
+            if (isNaN(date)) return 'N/A';
+
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+
+            switch (format) {
+                case 'DD/MM/YYYY':
+                    return `${day}/${month}/${year}`;
+                case 'MM/DD/YYYY':
+                    return `${month}/${day}/${year}`;
+                case 'YYYY-MM-DD':
+                default:
+                    return `${year}-${month}-${day}`;
+            }
+        }
+
+        // --- Gemini API Call ---
+        const callGeminiAPI = async (prompt) => {
+            const apiKey = ""; // Leave as-is, will be handled by the environment
+            // UPDATED MODEL to gemini-2.5-flash-preview-09-2025
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+            };
+            
+            // Exponential backoff for retries
+            let response;
+            let delay = 1000;
+            for (let i = 0; i < 3; i++) {
+                try {
+                    response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (response.ok) {
+                        break; // Success
+                    }
+                    
+                    if (response.status === 429 || response.status >= 500) {
+                        // Throttling or server error, wait and retry
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        delay *= 2;
+                    } else {
+                        // Other client-side error, don't retry
+                        const errorBody = await response.json();
+                        console.error("API Error Response:", errorBody);
+                        throw new Error(`API request failed with status ${response.status}`);
+                    }
+                } catch (error) {
+                    if (i === 2) {
+                         console.error('Error calling Gemini API after retries:', error);
+                        return "Sorry, I couldn't generate a response at this time. Please check the console for errors.";
+                    }
+                     await new Promise(resolve => setTimeout(resolve, delay));
+                     delay *= 2;
+                }
+            }
+
+
+            try {
+                const result = await response.json();
+                const candidate = result.candidates?.[0];
+
+                if (candidate && candidate.content?.parts?.[0]?.text) {
+                    return candidate.content.parts[0].text;
+                } else {
+                    console.error("Unexpected API response structure:", result);
+                    throw new Error("Could not extract text from API response.");
+                }
+            } catch (error) {
+                console.error('Error parsing Gemini API response:', error);
+                return "Sorry, I couldn't parse the response at this time. Please check the console for errors.";
+            }
+        };
+        
+        const openGeminiModal = async (title, prompt) => {
+            const modalTitle = document.getElementById('gemini-modal-title');
+            const modalContent = document.getElementById('gemini-modal-content');
+            const copyBtn = document.getElementById('gemini-copy-btn');
+
+            modalTitle.innerHTML = `✨ ${title}`;
+            modalContent.innerHTML = '<div class="flex justify-center items-center h-full"><p>Generating response...</p></div>';
+            copyBtn.disabled = true;
+            openModal('gemini-modal');
+            
+            const responseText = await callGeminiAPI(prompt);
+            // Replace newlines with <br> for HTML rendering and trim whitespace
+            modalContent.innerHTML = `<p>${responseText.trim().replace(/\n/g, '<br>')}</p>`;
+            copyBtn.disabled = false;
+            
+            copyBtn.onclick = () => {
+                const textToCopy = responseText; // Use the raw text for copying
+                const textArea = document.createElement('textarea');
+                textArea.value = textToCopy;
+                document.body.appendChild(textArea);
+                textArea.select();
+                try {
+                    document.execCommand('copy');
+                    showNotification('Text copied to clipboard!', 'success');
+                } catch (err) {
+                    showNotification('Failed to copy text.', 'error');
+                }
+                document.body.removeChild(textArea);
+            };
+        };
+
+        // --- UI Rendering ---
+        function renderCheques() {
+            const tableBody = document.getElementById('cheques-table-body');
+            const tableFoot = document.getElementById('cheques-table-foot');
+            const searchTerm = document.getElementById('cheque-search').value.toLowerCase();
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            let baseFilteredCheques = [];
+            switch(activeFilter) {
+                case 'upcoming':
+                    baseFilteredCheques = allCheques.filter(c => new Date(c.dueDate + 'T00:00:00') > today);
+                    break;
+                case 'undeposited':
+                    baseFilteredCheques = allCheques.filter(c => !c.depositDate);
+                    break;
+                case 'unrealized':
+                    baseFilteredCheques = allCheques.filter(c => c.realized !== 'Yes');
+                    break;
+                case 'realized':
+                    baseFilteredCheques = allCheques.filter(c => c.realized === 'Yes' || c.realized === 'Resolved');
+                    break;
+                case 'due_on_day':
+                    baseFilteredCheques = allCheques.filter(c => c.dueDate === filterDate);
+                    break;
+                default: // 'all'
+                    baseFilteredCheques = allCheques.filter(c => c.realized !== 'Yes' && c.realized !== 'Returned' && c.realized !== 'Resolved');
+                    break;
+            }
+
+            const cleanedSearchTerm = searchTerm.replace(/\s/g, '');
+            let filteredCheques = baseFilteredCheques.filter(c => 
+                Object.values(c).some(v => 
+                    String(v).toLowerCase().replace(/\s/g, '').includes(cleanedSearchTerm)
+                )
+            );
+            
+            const { key, direction } = chequeSortState;
+            filteredCheques.sort((a, b) => {
+                const valA = a[key] || '';
+                const valB = b[key] || '';
+                let comparison = 0;
+                if (key === 'amount') {
+                    comparison = parseFloat(valA) - parseFloat(valB);
+                } else if (key === 'dueDate' || key === 'collectedDate' || key === 'depositDate') {
+                    const dateA = valA ? new Date(valA) : 0;
+                    const dateB = valB ? new Date(valB) : 0;
+                    comparison = dateA - dateB;
+                } else {
+                    comparison = String(valA).localeCompare(String(valB));
+                }
+                return direction === 'asc' ? comparison : -comparison;
+            });
+
+            const rows = [];
+
+            filteredCheques.forEach(cheque => {
+                const realized = cheque.realized || 'No';
+                const isDeposited = !!cheque.depositDate;
+                const dueDate = new Date(cheque.dueDate + 'T00:00:00');
+                
+                let rowClass = '';
+                if (realized === 'Returned') {
+                    rowClass = 'row-returned';
+                } else if (dueDate < today && !isDeposited) {
+                    rowClass = 'row-pastdue-undeposited';
+                } else if (dueDate < today && isDeposited && (realized !== 'Yes' && realized !== 'Resolved')) {
+                    rowClass = 'row-pastdue-unrealized';
+                } else if (isDeposited && (realized === 'Yes' || realized === 'Resolved')) {
+                    rowClass = 'row-realized';
+                } else if (isDeposited) {
+                    rowClass = 'row-deposited';
+                }
+
+                let statusText = 'On Time', statusClass = 'status-on-time';
+                if (!isDeposited && dueDate < today) {
+                    const diffDays = Math.ceil(Math.abs(today - dueDate) / (1000 * 60 * 60 * 24));
+                    statusText = `Late (${diffDays} days)`; statusClass = 'status-late';
+                }
+                
+                const realizedClass = String(realized).toLowerCase().replace(' ', '-');
+                const notesCount = Array.isArray(cheque.notes) ? cheque.notes.length : 0;
+                const resolutionText = cheque.resolution ? `<span class="status-badge status-resolved">${cheque.resolution.type}</span>` : '';
+                const row = `<tr class="${rowClass} border-b"><td class="table-cell"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"></td><td class="table-cell font-medium">${cheque.chequeNumber}</td><td class="table-cell">${cheque.type || 'N/A'}</td><td class="table-cell">${cheque.issuingParty}</td><td class="table-cell">${cheque.accountNumber || '-'}</td><td class="table-cell">${cheque.accountName || '-'}</td><td class="table-cell">${cheque.bankName || ''} ${cheque.bankBranch || ''} (${cheque.bankCode || 'N/A'}-${cheque.branchCode || 'N/A'})</td><td class="table-cell">Rs ${parseFloat(cheque.amount || 0).toLocaleString()}</td><td class="table-cell">${formatDate(cheque.dueDate, currentDateFormat)}</td><td class="table-cell">${formatDate(cheque.collectedDate, currentDateFormat)}</td><td class="table-cell">${isDeposited ? 'Yes' : 'No'}</td><td class="table-cell">${formatDate(cheque.depositDate, currentDateFormat)}</td><td class="table-cell"><span class="status-badge status-${realizedClass}">${realized}</span> ${resolutionText}</td><td class="table-cell">${cheque.invoiceNo || 'N/A'}</td><td class="table-cell">${cheque.receiptNo || 'N/A'}</td><td class="table-cell"><span class="status-badge ${statusClass}">${statusText}</span></td><td class="table-cell">${cheque.collectedAgent || 'N/A'}</td><td class="table-cell"><button onclick="window.openNotesModal('${cheque.id}')" class="font-medium text-purple-600 hover:underline">View (${notesCount})</button></td><td class="table-cell"><div class="flex gap-2 items-center"><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="font-medium text-blue-600 hover:underline">Manage</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 hover:text-red-700">&#128465;</button></div></td></tr>`;
+                rows.push(row);
+            });
+            tableBody.innerHTML = rows.join('');
+
+            const totalAmount = filteredCheques.reduce((sum, cheque) => sum + parseFloat(cheque.amount || 0), 0);
+            const totalCount = filteredCheques.length;
+            tableFoot.innerHTML = `<tr><td class="px-6 py-4" colspan="4">Totals for Current View</td><td class="px-6 py-4 text-center">${totalCount} Cheques</td><td class="px-6 py-4">Rs ${totalAmount.toLocaleString()}</td><td class="px-6 py-4" colspan="13"></td></tr>`;
+
+            let uRealized = 0, uDeposited = 0, realized = 0, returned = 0;
+            allCheques.forEach(c => {
+                const amt = parseFloat(c.amount || 0);
+                if (c.realized !== 'Yes' && c.realized !== 'Resolved') uRealized += amt;
+                if (!c.depositDate) uDeposited += amt;
+                if (c.realized === 'Yes' || c.realized === 'Resolved') realized += amt;
+                if (c.realized === 'Returned' && !c.resolution) returned += amt;
+            });
+            document.getElementById('total-unrealized').textContent = `Rs ${uRealized.toLocaleString()}`;
+            document.getElementById('total-undeposited').textContent = `Rs ${uDeposited.toLocaleString()}`;
+            document.getElementById('total-realized').textContent = `Rs ${realized.toLocaleString()}`;
+            document.getElementById('total-returned').textContent = `Rs ${returned.toLocaleString()}`;
+
+            document.getElementById('cheque-cards').innerHTML = filteredCheques.map(cheque => {
+                const r = cheque.realized || 'No'; const dep = !!cheque.depositDate;
+                const dd = new Date(cheque.dueDate + 'T00:00:00');
+                let cls = ''; const t = new Date(); t.setHours(0,0,0,0);
+                if (r === 'Returned') cls = 'row-returned';
+                else if (dd < t && !dep) cls = 'row-pastdue-undeposited';
+                else if (dd < t && dep && r !== 'Yes' && r !== 'Resolved') cls = 'row-pastdue-unrealized';
+                else if (dep && (r === 'Yes' || r === 'Resolved')) cls = 'row-realized';
+                else if (dep) cls = 'row-deposited';
+                let st = 'On Time', sc = 'status-on-time';
+                if (!dep && dd < t) { const diff = Math.ceil(Math.abs(t - dd) / (1000 * 60 * 60 * 24)); st = `Late ${diff}d`; sc = 'status-late'; }
+                const notesCount = Array.isArray(cheque.notes) ? cheque.notes.length : 0;
+                return `<div class="cheque-card ${cls}"><div class="card-row"><span class="font-bold text-sm">#${cheque.chequeNumber}</span><span class="font-bold">Rs ${parseFloat(cheque.amount||0).toLocaleString()}</span></div><div class="card-row"><span class="text-sm">${cheque.issuingParty}${cheque.accountName ? ' - ' + cheque.accountName : ''}</span><span class="status-badge ${sc}" style="font-size:0.7rem;padding:2px 8px">${st}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>Due: ${formatDate(cheque.dueDate, currentDateFormat)}</span><span>${cheque.bankName || ''}${cheque.bankBranch ? ' - ' + cheque.bankBranch : ''}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>A/C: ${cheque.accountNumber || 'N/A'}</span><span class="status-badge status-${String(r).toLowerCase().replace(' ','-')}" style="font-size:0.65rem;padding:2px 8px">${r}</span></div><div class="card-actions"><label class="flex items-center gap-1 text-xs"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"> Select</label><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="text-blue-600 text-xs font-medium hover:underline">Manage</button><button onclick="window.openNotesModal('${cheque.id}')" class="text-purple-600 text-xs font-medium hover:underline">Notes (${notesCount})</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 text-xs ml-auto">&#128465;</button></div></div>`;
+            }).join('');
+            updateSortIndicators('cheques');
+        }
+        function renderInvoices() { 
+            const tableBody = document.getElementById('invoices-table-body');
+            const searchTerm = document.getElementById('invoice-search').value.toLowerCase();
+            const cleanedSearchTerm = searchTerm.replace(/\s/g, '');
+            let filteredInvoices = allInvoices.filter(inv => 
+                Object.values(inv).some(v => 
+                    String(v).toLowerCase().replace(/\s/g, '').includes(cleanedSearchTerm)
+                )
+            );
+            
+            const { key, direction } = invoiceSortState;
+            filteredInvoices.sort((a, b) => {
+                const valA = a[key] || '';
+                const valB = b[key] || '';
+                let comparison = 0;
+                if (key === 'amount') {
+                    comparison = parseFloat(valA) - parseFloat(valB);
+                } else if (key === 'receivedDate') {
+                    const dateA = valA ? new Date(valA) : 0;
+                    const dateB = valB ? new Date(valB) : 0;
+                    comparison = dateA - dateB;
+                } else {
+                    comparison = String(valA).localeCompare(String(valB));
+                }
+                return direction === 'asc' ? comparison : -comparison;
+            });
+
+            const invoiceRows = [];
+
+            let overdue30PlusTotal = 0;
+            const today = new Date();
+            const thirtyDaysAgo = new Date(today);
+            thirtyDaysAgo.setDate(today.getDate() - 30);
+
+            filteredInvoices.forEach(invoice => {
+                const totalPaid = (invoice.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                const amountDue = parseFloat(invoice.amount || 0) - totalPaid;
+
+                let status = 'Not Collected';
+                let statusClass = 'status-not-collected';
+                if (totalPaid >= invoice.amount) {
+                    status = 'Paid';
+                    statusClass = 'status-paid';
+                } else if (totalPaid > 0) {
+                    status = 'Partially Paid';
+                    statusClass = 'status-partially-paid';
+                }
+
+                let overdueText = '-';
+                let rowClass = '';
+                const receivedDate = new Date(invoice.receivedDate + 'T00:00:00');
+                if (status !== 'Paid' && receivedDate < today) {
+                    const diffTime = Math.abs(today - receivedDate);
+                    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+                    overdueText = `<span class="font-bold text-red-600">${diffDays} days</span>`;
+                    if (diffDays > 30) {
+                        rowClass = 'bg-red-50';
+                    } else if (diffDays > 15) {
+                        rowClass = 'bg-yellow-50';
+                    }
+                }
+                
+                if (status !== 'Paid' && receivedDate < thirtyDaysAgo) {
+                    overdue30PlusTotal += amountDue;
+                }
+
+                const row = `
+                    <tr class="border-b hover:bg-gray-50 ${rowClass}">
+                        <td class="table-cell font-medium">${invoice.invoiceNumber}</td>
+                        <td class="table-cell">${invoice.issuingParty}</td>
+                        <td class="table-cell">Rs ${parseFloat(invoice.amount || 0).toLocaleString()}</td>
+                        <td class="table-cell">${formatDate(invoice.receivedDate, currentDateFormat)}</td>
+                        <td class="table-cell"><span class="status-badge ${statusClass}">${status}</span></td>
+                        <td class="table-cell font-medium text-red-600">Rs ${amountDue.toLocaleString()}</td>
+                        <td class="table-cell">${overdueText}</td>
+                        <td class="table-cell">
+                             <div class="flex gap-4 items-center">
+                                <button onclick="window.openManageInvoiceModal('${invoice.id}')" class="font-medium text-blue-600 hover:underline">Payments</button>
+                                <button onclick="window.openEditInvoiceModal('${invoice.id}')" class="font-medium text-green-600 hover:underline">Edit</button>
+                                <button onclick="window.handleDelete('invoices', '${invoice.id}')" class="text-red-500 hover:text-red-700">&#128465;</button>
+                            </div>
+                        </td>
+                    </tr>`;
+                invoiceRows.push(row);
+            });
+            tableBody.innerHTML = invoiceRows.join('');
+            updateSortIndicators('invoices');
+
+            const totalPaid = allInvoices.reduce((sum, inv) => {
+                const paid = (inv.payments || []).reduce((pSum, p) => pSum + parseFloat(p.amount || 0), 0);
+                return sum + paid;
+            }, 0);
+            const totalAmount = allInvoices.reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0);
+            const totalDue = totalAmount - totalPaid;
+
+            document.getElementById('total-invoice-paid').textContent = `Rs ${totalPaid.toLocaleString()}`;
+            document.getElementById('total-invoice-due').textContent = `Rs ${totalDue.toLocaleString()}`;
+            document.getElementById('total-invoice-overdue').textContent = `Rs ${overdue30PlusTotal.toLocaleString()}`;
+
+            document.getElementById('invoice-cards').innerHTML = filteredInvoices.map(inv => {
+                const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                const amtDue = parseFloat(inv.amount || 0) - totalPaid;
+                let status = 'Not Collected', sc = 'status-not-collected';
+                if (totalPaid >= inv.amount) { status = 'Paid'; sc = 'status-paid'; }
+                else if (totalPaid > 0) { status = 'Partially Paid'; sc = 'status-partially-paid'; }
+                const receivedDate = new Date(inv.receivedDate + 'T00:00:00'); const today = new Date();
+                let overdue = ''; let rowCls = '';
+                if (status !== 'Paid' && receivedDate < today) {
+                    const diffDays = Math.ceil(Math.abs(today - receivedDate) / (1000 * 60 * 60 * 24));
+                    overdue = `<span class="font-bold text-red-600 text-xs">${diffDays}d overdue</span>`;
+                    if (diffDays > 30) rowCls = 'bg-red-50 border-red-300';
+                    else if (diffDays > 15) rowCls = 'bg-yellow-50 border-yellow-300';
+                }
+                return `<div class="invoice-card ${rowCls}" style="border-left-color:${status === 'Paid' ? '#16a34a' : status === 'Partially Paid' ? '#a16207' : '#991b1b'}"><div class="card-row"><span class="font-bold text-sm">#${inv.invoiceNumber}</span><span class="font-bold">Rs ${parseFloat(inv.amount||0).toLocaleString()}</span></div><div class="card-row"><span class="text-sm">${inv.issuingParty}</span>${overdue}</div><div class="card-row"><span class="text-xs text-gray-500">Due: Rs ${amtDue.toLocaleString()}</span><span class="status-badge ${sc}" style="font-size:0.7rem;padding:2px 8px">${status}</span></div><div class="card-actions"><button onclick="window.openManageInvoiceModal('${inv.id}')" class="text-blue-600 text-xs font-medium hover:underline">Payments</button><button onclick="window.openEditInvoiceModal('${inv.id}')" class="text-green-600 text-xs font-medium hover:underline">Edit</button><button onclick="window.handleDelete('invoices', '${inv.id}')" class="text-red-500 text-xs ml-auto">&#128465;</button></div></div>`;
+            }).join('');
+        }
+
+        function renderDeletedItems() {
+            const chequesBody = document.getElementById('deleted-cheques-table-body');
+            const invoicesBody = document.getElementById('deleted-invoices-table-body');
+
+            chequesBody.innerHTML = deletedCheques.map(c => `
+                <tr class="border-b hover:bg-gray-50">
+                    <td class="table-cell">${c.chequeNumber}</td>
+                    <td class="table-cell">${c.issuingParty}</td>
+                    <td class="table-cell">Rs ${parseFloat(c.amount || 0).toLocaleString()}</td>
+                    <td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td>
+                    <td class="table-cell">
+                        <button onclick="window.handleRestore('cheques', '${c.id}')" class="font-medium text-green-600 hover:underline">Restore</button>
+                        <button onclick="window.handleDeletePermanently('cheques', '${c.id}')" class="font-medium text-red-600 hover:underline ml-4">Delete Forever</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            invoicesBody.innerHTML = deletedInvoices.map(i => `
+                 <tr class="border-b hover:bg-gray-50">
+                    <td class="table-cell">${i.invoiceNumber}</td>
+                    <td class="table-cell">${i.issuingParty}</td>
+                    <td class="table-cell">Rs ${parseFloat(i.amount || 0).toLocaleString()}</td>
+                    <td class="table-cell">${formatDate(i.receivedDate, currentDateFormat)}</td>
+                    <td class="table-cell">
+                        <button onclick="window.handleRestore('invoices', '${i.id}')" class="font-medium text-green-600 hover:underline">Restore</button>
+                         <button onclick="window.handleDeletePermanently('invoices', '${i.id}')" class="font-medium text-red-600 hover:underline ml-4">Delete Forever</button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+        
+        // --- Event Listener Setup ---
+        // This function attaches event listeners once the DOM is ready.
+        function setupEventListeners() {
+            document.getElementById('login-form').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const password = document.getElementById('password').value;
+                const correctPassword = (window.APP_CONFIG && window.APP_CONFIG.password) ? window.APP_CONFIG.password : 'helloworld123';
+                if (password === correctPassword) {
+                    document.getElementById('login-error').classList.add('hidden');
+                    initializeAppLogic();
+                } else {
+                    document.getElementById('login-error').classList.remove('hidden');
+                }
+            });
+
+            // --- AUTOFILL FEATURE ---
+            const issuingPartyInput = document.querySelector('#add-cheque-form [name="issuingParty"]');
+            const suggestionsPanel = document.getElementById('bank-suggestions');
+            
+            const fillBankFields = (cheque) => {
+                const form = document.getElementById('add-cheque-form');
+                const setVal = (name, val) => { if (val) form.elements[name].value = val; };
+                setVal('type', cheque.type);
+                setVal('accountNumber', cheque.accountNumber);
+                setVal('accountName', cheque.accountName);
+                setVal('bankName', cheque.bankName);
+                setVal('bankBranch', cheque.bankBranch);
+                setVal('bankCode', cheque.bankCode);
+                setVal('branchCode', cheque.branchCode);
+            };
+
+            const getUniqueBankConfigs = (partyName) => {
+                const cheques = allCheques.filter(c => c.issuingParty && c.issuingParty.toLowerCase() === partyName.toLowerCase());
+                const configs = new Map();
+                cheques.forEach(c => {
+                    const key = `${c.accountNumber || ''}|${c.accountName || ''}|${c.bankName || ''}|${c.bankBranch || ''}|${c.bankCode || ''}|${c.branchCode || ''}`;
+                    if (!configs.has(key) || new Date(c.dueDate) > new Date(configs.get(key).dueDate)) {
+                        configs.set(key, c);
+                    }
+                });
+                return Array.from(configs.values());
+            };
+
+            const showBankSuggestions = (partyName) => {
+                if (!partyName) { suggestionsPanel.classList.add('hidden'); return; }
+                const configs = getUniqueBankConfigs(partyName);
+                if (configs.length === 0) { suggestionsPanel.classList.add('hidden'); return; }
+                if (configs.length === 1) { fillBankFields(configs[0]); suggestionsPanel.classList.add('hidden'); return; }
+                suggestionsPanel.innerHTML = configs.map((c, i) =>
+                    `<div class="autofill-suggestion-item" data-index="${i}"><span class="bank-name">${c.bankName || 'Unknown Bank'}</span> <span class="bank-detail">${c.bankBranch || ''} | A/C: ${c.accountNumber || 'N/A'}${c.accountName ? ' | ' + c.accountName : ''}</span></div>`
+                ).join('');
+                suggestionsPanel.classList.remove('hidden');
+            };
+
+            issuingPartyInput.addEventListener('change', (e) => showBankSuggestions(e.target.value));
+            issuingPartyInput.addEventListener('input', (e) => {
+                const val = e.target.value;
+                const options = Array.from(document.getElementById('shop-names-list').options).map(o => o.value);
+                if (options.includes(val)) showBankSuggestions(val);
+            });
+            issuingPartyInput.addEventListener('blur', () => setTimeout(() => suggestionsPanel.classList.add('hidden'), 200));
+
+            suggestionsPanel.addEventListener('click', (e) => {
+                const item = e.target.closest('.autofill-suggestion-item');
+                if (!item) return;
+                const configs = getUniqueBankConfigs(issuingPartyInput.value);
+                fillBankFields(configs[parseInt(item.dataset.index)]);
+                suggestionsPanel.classList.add('hidden');
+            });
+            // ------------------------
+
+            document.getElementById('add-cheque-form').addEventListener('submit', async (e) => { 
+                e.preventDefault(); 
+                const form = e.target;
+                const d = Object.fromEntries(new FormData(form).entries()); 
+                
+                if (d.collectedAgent === 'Other') {
+                    d.collectedAgent = d.otherCollectedAgent;
+                }
+                delete d.otherCollectedAgent;
+                
+                const selectedInvoices = Array.from(form.querySelectorAll('[name="linkedInvoices"]:checked')).map(cb => cb.value);
+                delete d.linkedInvoices;
+
+                d.amount=parseFloat(d.amount); 
+                d.notes = [{text: "Cheque created.", date: new Date().toISOString(), user: userId}]; 
+                d.isDeleted = false;
+                try { 
+                    const newChequeRef = await addDoc(chequesCollectionRef, d); 
+                    
+                    if (selectedInvoices.length > 0) {
+                        const batch = writeBatch(db);
+                        if (selectedInvoices.length > 1) {
+                            // Proportional distribution logic
+                            const checkboxes = form.querySelectorAll('[name="linkedInvoices"]:checked');
+                            const totalDue = Array.from(checkboxes).reduce((sum, cb) => sum + parseFloat(cb.dataset.due), 0);
+                            
+                            if (totalDue > 0) {
+                                let remainingChequeAmount = d.amount;
+                                checkboxes.forEach(cb => {
+                                    const invoiceId = cb.value;
+                                    const individualDue = parseFloat(cb.dataset.due);
+                                    const proportion = individualDue / totalDue;
+                                    let paymentAmount = d.amount * proportion;
+                                    
+                                    // Ensure we don't overpay an invoice
+                                    paymentAmount = Math.min(paymentAmount, individualDue, remainingChequeAmount);
+                                    remainingChequeAmount -= paymentAmount;
+
+                                    const payment = {
+                                        amount: paymentAmount, 
+                                        method: 'Cheque', 
+                                        date: new Date().toISOString().split('T')[0], 
+                                        note: `Cheque #${d.chequeNumber}`
+                                    };
+                                    const invoiceRef = doc(invoicesCollectionRef, invoiceId);
+                                    batch.update(invoiceRef, { payments: arrayUnion(payment) });
+                                });
+                            }
+                        } else {
+                            // Single invoice logic (original logic)
+                            const payment = {
+                                amount: d.amount, 
+                                method: 'Cheque', 
+                                date: new Date().toISOString().split('T')[0], 
+                                note: `Cheque #${d.chequeNumber}`
+                            };
+                            const invoiceRef = doc(invoicesCollectionRef, selectedInvoices[0]);
+                            batch.update(invoiceRef, { payments: arrayUnion(payment) });
+                        }
+                        await batch.commit();
+                    }
+
+                    form.reset(); 
+                    document.getElementById('other-collected-agent-container').classList.add('hidden');
+                    closeModal('add-cheque-modal'); 
+                    showNotification('Cheque added successfully!', 'success'); 
+                } catch(err) { 
+                    showNotification('Error adding cheque.', 'error'); 
+                    console.error(err); 
+                } 
+            });
+
+            document.getElementById('edit-cheque-form').addEventListener('submit', async (e) => { 
+                e.preventDefault(); 
+                const form = e.target;
+                const d = Object.fromEntries(new FormData(form).entries()); 
+                
+                if (d.collectedAgent === 'Other') {
+                    d.collectedAgent = d.otherCollectedAgent;
+                }
+                delete d.otherCollectedAgent;
+
+                const id = d.id; 
+                delete d.id; 
+                d.amount = parseFloat(d.amount); 
+                if (d.realized === 'Yes' && !d.depositDate) { 
+                    d.depositDate = new Date().toISOString().split('T')[0]; 
+                } 
+                
+                const chequeBeingEdited = allCheques.find(c => c.id === id);
+                if (!chequeBeingEdited) {
+                    showNotification('Error: Could not find original cheque data.', 'error');
+                    return;
+                }
+
+                const originalChequeNote = `Cheque #${chequeBeingEdited.chequeNumber}`;
+                const newChequeNote = `Cheque #${d.chequeNumber}`;
+                
+                const originallyLinkedInvoiceIds = new Set();
+                allInvoices.forEach(inv => {
+                    if (inv.payments && inv.payments.some(p => p.note === originalChequeNote)) {
+                        originallyLinkedInvoiceIds.add(inv.id);
+                    }
+                });
+
+                const newlySelectedInvoiceIds = new Set(
+                    Array.from(form.querySelectorAll('[name="linkedInvoices"]:checked')).map(cb => cb.value)
+                );
+                delete d.linkedInvoices;
+
+                try {
+                    const batch = writeBatch(db);
+                    
+                    // NEW: Automatically create a Credit Invoice if marked as "Returned"
+                    if (d.realized === 'Returned' && chequeBeingEdited.realized !== 'Returned') {
+                        const newInvoiceRef = doc(invoicesCollectionRef);
+                        const newInvoiceData = {
+                            invoiceNumber: "RET-" + d.chequeNumber,
+                            issuingParty: d.issuingParty,
+                            amount: parseFloat(d.amount),
+                            receivedDate: new Date().toISOString().split('T')[0],
+                            salesPerson: d.collectedAgent || 'System',
+                            note: "Auto-generated for returned cheque #" + d.chequeNumber,
+                            payments: [],
+                            isDeleted: false
+                        };
+                        batch.set(newInvoiceRef, newInvoiceData);
+                        d.returnedInvoiceId = newInvoiceRef.id;
+                    } else if (d.realized !== 'Returned' && chequeBeingEdited.realized === 'Returned' && chequeBeingEdited.returnedInvoiceId && d.realized !== 'Resolved') {
+                        // User reverted the status back from returned, soft-delete the auto-generated invoice
+                        const invoiceRef = doc(invoicesCollectionRef, chequeBeingEdited.returnedInvoiceId);
+                        batch.update(invoiceRef, { isDeleted: true });
+                        d.returnedInvoiceId = null;
+                    }
+
+                    const chequeRef = doc(chequesCollectionRef, id);
+                    batch.update(chequeRef, d);
+
+                    originallyLinkedInvoiceIds.forEach(invoiceId => {
+                        const invoice = allInvoices.find(i => i.id === invoiceId);
+                        if (invoice) {
+                            const updatedPayments = invoice.payments.filter(p => p.note !== originalChequeNote);
+                            const invoiceRef = doc(invoicesCollectionRef, invoiceId);
+                            batch.update(invoiceRef, { payments: updatedPayments });
+                        }
+                    });
+
+                    const newPaymentRecord = {
+                        amount: d.amount, 
+                        method: 'Cheque', 
+                        date: d.depositDate || new Date().toISOString().split('T')[0], 
+                        note: newChequeNote
+                    };
+                    
+                    newlySelectedInvoiceIds.forEach(invoiceId => {
+                        const invoice = allInvoices.find(i => i.id === invoiceId);
+                        if (invoice) {
+                            const updatedPayments = [...(invoice.payments || []), newPaymentRecord];
+                            const invoiceRef = doc(invoicesCollectionRef, invoiceId);
+                            batch.update(invoiceRef, { payments: updatedPayments });
+                        }
+                    });
+                    
+                    await batch.commit();
+
+                    form.reset();
+                    document.getElementById('edit-other-collected-agent-container').classList.add('hidden');
+                    closeModal('edit-cheque-modal'); 
+                    showNotification('Cheque and linked invoices updated successfully!', 'success'); 
+
+                } catch(err) { 
+                    showNotification('Error updating cheque and invoices.', 'error'); 
+                    console.error(err); 
+                } 
+            });
+
+
+            document.getElementById('add-invoice-form').addEventListener('submit', async (e) => { 
+                e.preventDefault(); 
+                const form = e.target;
+                const d=Object.fromEntries(new FormData(form).entries()); 
+                
+                if (d.salesPerson === 'Other') {
+                    d.salesPerson = d.otherSalesPerson;
+                }
+                delete d.otherSalesPerson;
+
+                d.amount=parseFloat(d.amount); 
+                d.payments = [];
+                d.isDeleted = false;
+                try { 
+                    await addDoc(invoicesCollectionRef, d); 
+                    form.reset();
+                    document.getElementById('other-sales-person-container').classList.add('hidden');
+                    closeModal('add-invoice-modal'); 
+                    showNotification('Invoice added successfully!', 'success'); 
+                } catch(err) { 
+                    showNotification('Error adding invoice.', 'error'); 
+                    console.error(err); 
+                } 
+            });
+            
+            document.getElementById('edit-invoice-form').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const form = e.target;
+                const d = Object.fromEntries(new FormData(form).entries());
+
+                if (d.salesPerson === 'Other') {
+                    d.salesPerson = d.otherSalesPerson;
+                }
+                delete d.otherSalesPerson;
+                
+                const id = d.id;
+                delete d.id;
+                d.amount = parseFloat(d.amount);
+
+                try {
+                    await updateDoc(doc(invoicesCollectionRef, id), d);
+                    form.reset();
+                    document.getElementById('edit-other-sales-person-container').classList.add('hidden');
+                    closeModal('edit-invoice-modal');
+                    showNotification('Invoice updated successfully!', 'success');
+                } catch (err) {
+                    showNotification('Error updating invoice.', 'error');
+                    console.error(err);
+                }
+            });
+
+            document.getElementById('cheque-resolution-form').addEventListener('submit', async(e) => {
+                e.preventDefault();
+                const form = e.target;
+                const chequeId = form.chequeId.value;
+                const resolution = {
+                    type: form.resolutionType.value,
+                    note: form.resolutionNote.value,
+                    date: new Date().toISOString(),
+                    user: userId
+                };
+                try {
+                    const batch = writeBatch(db);
+                    const chequeRef = doc(chequesCollectionRef, chequeId);
+                    
+                    // Update cheque status to resolved
+                    batch.update(chequeRef, {
+                        realized: 'Resolved',
+                        resolution: resolution
+                    });
+
+                    // NEW: If there is an auto-generated invoice for this returned cheque, mark it as paid
+                    const cheque = allCheques.find(c => c.id === chequeId);
+                    if (cheque && cheque.returnedInvoiceId) {
+                        const invoiceRef = doc(invoicesCollectionRef, cheque.returnedInvoiceId);
+                        const payment = {
+                            amount: parseFloat(cheque.amount || 0),
+                            method: form.resolutionType.value === 'Money Received' ? 'Bank Transfer' : 'Cheque',
+                            date: new Date().toISOString().split('T')[0],
+                            note: "Resolution: " + form.resolutionNote.value
+                        };
+                        batch.update(invoiceRef, { payments: arrayUnion(payment) });
+                    }
+
+                    await batch.commit();
+                    
+                    closeModal('cheque-resolution-modal');
+                    closeModal('edit-cheque-modal');
+                    showNotification('Cheque resolution saved & Invoice updated!', 'success');
+                } catch (err) {
+                    showNotification('Error saving resolution.', 'error');
+                    console.error(err);
+                }
+            });
+
+            document.getElementById('add-payment-form').addEventListener('submit', async (e) => {
+                e.preventDefault(); const form = e.target; const invoiceId = form.invoiceId.value;
+                const payment = { amount: parseFloat(form.paymentAmount.value), method: form.paymentMethod.value, date: form.paymentDate.value, note: form.paymentNote.value };
+                try { await updateDoc(doc(invoicesCollectionRef, invoiceId), { payments: arrayUnion(payment) }); form.reset(); form.invoiceId.value = invoiceId; showNotification('Payment added!', 'success'); } catch(err) { showNotification('Error adding payment.', 'error'); console.error(err); }
+            });
+
+            document.getElementById('deposit-details-form').addEventListener('submit', async (e) => { 
+                e.preventDefault(); 
+                const formData=new FormData(e.target); 
+                const data=Object.fromEntries(formData.entries()); 
+                const ids=JSON.parse(e.target.dataset.ids); 
+                try { 
+                    const batch = writeBatch(db);
+                    ids.forEach(id => {
+                        const docRef = doc(chequesCollectionRef, id);
+                        batch.update(docRef, { depositDate: data.depositDate, depositBank: data.depositBank });
+                    });
+                    await batch.commit();
+                    closeModal('deposit-details-modal'); 
+                    showNotification('Deposit details updated!', 'success'); 
+                } catch(err) { 
+                    showNotification('Error updating deposit details.', 'error'); 
+                    console.error(err); 
+                } 
+            });
+            
+            document.getElementById('add-note-form').addEventListener('submit', async (e) => { e.preventDefault(); const form = e.target; const chequeId = form.chequeId.value; const noteText = form.noteText.value; const newNote = { text: noteText, date: new Date().toISOString(), user: userId }; try { await updateDoc(doc(chequesCollectionRef, chequeId), { notes: arrayUnion(newNote) }); form.reset(); form.chequeId.value = chequeId; showNotification('Note added!', 'success'); } catch(err) { showNotification('Error adding note.', 'error'); console.error(err); } });
+            
+            const handleReportsFormUpdate = () => {
+                const reportType = document.getElementById('report-type-selector').value;
+                const showHeader = reportType === 'pd_schedule' || reportType === 'past_deposits';
+                document.getElementById('pd-header-fields').classList.toggle('hidden', !showHeader);
+                document.getElementById('report-deposit-bank-container').classList.toggle('hidden', reportType !== 'past_deposits' && reportType !== 'upcoming');
+                const hideDates = reportType === 'pd_schedule';
+                document.querySelectorAll('#reports-form input[name="startDate"], #reports-form input[name="endDate"]').forEach(el => {
+                    el.closest('div').classList.toggle('hidden', hideDates);
+                });
+                generateReport();
+            };
+            document.getElementById('reports-form').addEventListener('input', handleReportsFormUpdate);
+            document.getElementById('reports-form').addEventListener('change', handleReportsFormUpdate);
+            let chequeSearchTimer, invoiceSearchTimer;
+            document.getElementById('cheque-search').addEventListener('input', () => { clearTimeout(chequeSearchTimer); chequeSearchTimer = setTimeout(renderCheques, 250); });
+            document.getElementById('invoice-search').addEventListener('input', () => { clearTimeout(invoiceSearchTimer); invoiceSearchTimer = setTimeout(renderInvoices, 250); });
+            document.getElementById('select-all-cheques').addEventListener('change', (e) => { document.querySelectorAll('.cheque-checkbox').forEach(cb => cb.checked = e.target.checked); updateMainActionButtonState(); });
+            document.getElementById('cheques-table-body').addEventListener('change', (e) => { if (e.target.classList.contains('cheque-checkbox')) updateMainActionButtonState(); });
+            document.getElementById('main-action-btn').addEventListener('click', () => openModal('cheque-action-modal'));
+            document.getElementById('csv-import-input').addEventListener('change', (e) => { if(e.target.files[0]) window.handleCSVFile(e.target.files[0]); });
+
+            // NEW listener for invoice search
+            document.getElementById('invoice-link-search').addEventListener('input', () => {
+                populateInvoiceCheckboxes();
+            });
+
+            document.getElementById('invoice-linking-container').addEventListener('change', (e) => {
+                if (e.target.name === 'linkedInvoices') {
+                    const form = document.getElementById('add-cheque-form');
+                    const checkboxes = form.querySelectorAll('[name="linkedInvoices"]:checked');
+                    let totalDue = 0;
+                    let invoiceNumbers = [];
+                    let firstIssuingParty = ''; // NEW
+
+                    checkboxes.forEach((cb, index) => {
+                        totalDue += parseFloat(cb.dataset.due);
+                        invoiceNumbers.push(cb.dataset.number);
+                        if (index === 0) { // NEW
+                            firstIssuingParty = cb.dataset.issuingParty; // NEW
+                        }
+                    });
+
+                    form.elements['amount'].value = totalDue > 0 ? totalDue.toFixed(2) : '';
+                    form.elements['invoiceNo'].value = invoiceNumbers.join(', ');
+                    form.elements['issuingParty'].value = firstIssuingParty; // NEW
+                    if (firstIssuingParty) showBankSuggestions(firstIssuingParty);
+                }
+            });
+            document.getElementById('edit-invoice-linking-container').addEventListener('change', (e) => {
+                if (e.target.name === 'linkedInvoices') {
+                    const form = document.getElementById('edit-cheque-form');
+                    const checkboxes = form.querySelectorAll('[name="linkedInvoices"]:checked');
+                    let invoiceNumbers = [];
+                    checkboxes.forEach(cb => {
+                        invoiceNumbers.push(cb.dataset.number);
+                    });
+                    form.elements['invoiceNo'].value = invoiceNumbers.join(', ');
+                }
+            });
+
+            document.querySelector('#add-cheque-form [name="collectedAgent"]').addEventListener('change', (e) => {
+                const container = document.getElementById('other-collected-agent-container');
+                const input = container.querySelector('input');
+                if (e.target.value === 'Other') {
+                    container.classList.remove('hidden');
+                    input.required = true;
+                } else {
+                    container.classList.add('hidden');
+                    input.required = false;
+                    input.value = '';
+                }
+            });
+
+            document.querySelector('#edit-cheque-form [name="collectedAgent"]').addEventListener('change', (e) => {
+                const container = document.getElementById('edit-other-collected-agent-container');
+                const input = container.querySelector('input');
+                if (e.target.value === 'Other') {
+                    container.classList.remove('hidden');
+                    input.required = true;
+                } else {
+                    container.classList.add('hidden');
+                    input.required = false;
+                    input.value = '';
+                }
+            });
+
+            document.querySelector('#add-invoice-form [name="salesPerson"]').addEventListener('change', (e) => {
+                const container = document.getElementById('other-sales-person-container');
+                const input = container.querySelector('input');
+                if (e.target.value === 'Other') {
+                    container.classList.remove('hidden');
+                    input.required = true;
+                } else {
+                    container.classList.add('hidden');
+                    input.required = false;
+                    input.value = '';
+                }
+            });
+
+             document.querySelector('#edit-invoice-form [name="salesPerson"]').addEventListener('change', (e) => {
+                const container = document.getElementById('edit-other-sales-person-container');
+                const input = container.querySelector('input');
+                if (e.target.value === 'Other') {
+                    container.classList.remove('hidden');
+                    input.required = true;
+                } else {
+                    container.classList.add('hidden');
+                    input.required = false;
+                    input.value = '';
+                }
+            });
+
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    activeFilter = btn.dataset.filter;
+                    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active', 'bg-blue-600', 'text-white'));
+                    btn.classList.add('active', 'bg-blue-600', 'text-white');
+                    if (activeFilter !== 'due_on_day') {
+                        renderCheques();
+                    }
+                });
+            });
+
+            document.getElementById('due-on-day-date').addEventListener('change', (e) => {
+                filterDate = e.target.value;
+                document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active', 'bg-blue-600', 'text-white'));
+                const todayBtn = document.querySelector('button[data-filter="due_on_day"]');
+                todayBtn.classList.add('active', 'bg-blue-600', 'text-white');
+                activeFilter = 'due_on_day';
+                renderCheques();
+            });
+            document.getElementById('due-on-day-date').value = filterDate;
+
+            document.getElementById('date-format-selector').addEventListener('change', (e) => {
+                currentDateFormat = e.target.value;
+                renderCheques();
+                renderInvoices();
+            });
+
+            document.getElementById('cheque-summary-btn').addEventListener('click', async () => {
+                const unrealized = document.getElementById('total-unrealized').textContent;
+                const undeposited = document.getElementById('total-undeposited').textContent;
+                const returned = document.getElementById('total-returned').textContent;
+
+                const prompt = `You are a financial analyst for a company in Sri Lanka. Provide a brief, one-paragraph summary (about 3-4 sentences) of the current financial situation regarding received cheques. Use Sri Lankan Rupees (Rs) in your summary. Be concise and highlight any areas of concern. Data: Total Unrealized Amount: ${unrealized}, Total Undeposited Amount: ${undeposited}, Total Returned Cheques Amount: ${returned}.`;
+                
+                openGeminiModal("Financial Summary (Cheques)", prompt);
+            });
+
+            document.getElementById('invoice-summary-btn').addEventListener('click', async () => {
+                const paid = document.getElementById('total-invoice-paid').textContent;
+                const due = document.getElementById('total-invoice-due').textContent;
+                const overdue = document.getElementById('total-invoice-overdue').textContent;
+
+                const prompt = `You are a financial analyst for a company in Sri Lanka. Provide a brief, one-paragraph summary (about 3-4 sentences) of the current financial situation regarding credit invoices. Use Sri Lankan Rupees (Rs) in your summary. Be concise and highlight any areas of concern, especially the overdue amount. Data: Total Amount Paid: ${paid}, Total Amount Due: ${due}, Total Amount Overdue by 30+ Days: ${overdue}.`;
+                
+                openGeminiModal("Financial Summary (Invoices)", prompt);
+            });
+            
+            document.getElementById('cheques-table-head').addEventListener('click', (e) => handleSort(e.target.closest('th'), 'cheques'));
+            document.getElementById('invoices-table-head').addEventListener('click', (e) => handleSort(e.target.closest('th'), 'invoices'));
+        }
+
+        // --- Global Functions (accessible from HTML onclick) ---
+        window.showView = (id) => { ['selection-screen', 'cheques-view', 'invoices-view', 'recycle-bin-view'].forEach(v => document.getElementById(v).classList.add('hidden')); document.getElementById(id).classList.remove('hidden'); };
+        window.openModal = (id, type) => { 
+            if (id === 'reports-modal') {
+                setupReportsModal(type);
+            }
+            // NEW BLOCK
+            if (id === 'add-cheque-modal') {
+                const searchInput = document.getElementById('invoice-link-search');
+                if (searchInput) {
+                    searchInput.value = ''; // Reset search
+                }
+                populateInvoiceCheckboxes(); // Re-populate list
+            }
+            document.getElementById(id).classList.remove('hidden'); 
+            document.getElementById(id).classList.add('flex'); 
+        };
+        window.closeModal = (id) => { document.getElementById(id).classList.add('hidden'); document.getElementById(id).classList.remove('flex'); };
+        
+        window.openEditInvoiceModal = (id) => {
+            const invoiceToEdit = allInvoices.find(i => i.id === id);
+            if (!invoiceToEdit) {
+                console.error("Could not find invoice with ID:", id);
+                return;
+            }
+
+            const form = document.getElementById('edit-invoice-form');
+            
+            populateAgentDropdowns(); 
+            
+            form.elements['id'].value = invoiceToEdit.id;
+            form.elements['invoiceNumber'].value = invoiceToEdit.invoiceNumber || '';
+            form.elements['issuingParty'].value = invoiceToEdit.issuingParty || '';
+            form.elements['amount'].value = invoiceToEdit.amount || '';
+            form.elements['receivedDate'].value = invoiceToEdit.receivedDate || '';
+            form.elements['note'].value = invoiceToEdit.note || '';
+
+            const salesPersonDropdown = form.elements['salesPerson'];
+            const isOther = ![...salesPersonDropdown.options].some(opt => opt.value === invoiceToEdit.salesPerson) && invoiceToEdit.salesPerson;
+            const otherContainer = document.getElementById('edit-other-sales-person-container');
+            const otherInput = otherContainer.querySelector('input');
+
+            if (isOther) {
+                salesPersonDropdown.value = 'Other';
+                otherContainer.classList.remove('hidden');
+                otherInput.value = invoiceToEdit.salesPerson;
+                otherInput.required = true;
+            } else {
+                salesPersonDropdown.value = invoiceToEdit.salesPerson || '';
+                otherContainer.classList.add('hidden');
+                otherInput.value = '';
+                otherInput.required = false;
+            }
+
+            openModal('edit-invoice-modal');
+        };
+
+        window.openEditChequeModalWrapper = (id) => {
+            const chequeToEdit = allCheques.find(c => c.id === id);
+            if (!chequeToEdit) {
+                console.error("Could not find cheque with ID:", id);
+                return;
+            }
+
+            const form = document.getElementById('edit-cheque-form');
+            populateAgentDropdowns();
+            
+            form.elements['id'].value = chequeToEdit.id;
+            form.elements['chequeNumber'].value = chequeToEdit.chequeNumber || '';
+            form.elements['type'].value = chequeToEdit.type || '';
+            form.elements['issuingParty'].value = chequeToEdit.issuingParty || '';
+            form.elements['accountNumber'].value = chequeToEdit.accountNumber || '';
+            form.elements['accountName'].value = chequeToEdit.accountName || '';
+            form.elements['bankName'].value = chequeToEdit.bankName || '';
+            form.elements['bankBranch'].value = chequeToEdit.bankBranch || '';
+            form.elements['bankCode'].value = chequeToEdit.bankCode || '';
+            form.elements['branchCode'].value = chequeToEdit.branchCode || '';
+            form.elements['amount'].value = chequeToEdit.amount || '';
+            form.elements['dueDate'].value = chequeToEdit.dueDate || '';
+            form.elements['collectedDate'].value = chequeToEdit.collectedDate || '';
+            form.elements['depositDate'].value = chequeToEdit.depositDate || '';
+            form.elements['realized'].value = chequeToEdit.realized || 'No';
+            form.elements['depositBank'].value = chequeToEdit.depositBank || '';
+            form.elements['collectedAgent'].value = chequeToEdit.collectedAgent || '';
+            form.elements['invoiceNo'].value = chequeToEdit.invoiceNo || '';
+            form.elements['receiptNo'].value = chequeToEdit.receiptNo || '';
+             
+            const linkContainer = document.getElementById('edit-invoice-linking-container');
+            const chequePaymentNote = `Cheque #${chequeToEdit.chequeNumber}`;
+            
+            const currentlyLinkedInvoiceIds = new Set();
+            allInvoices.forEach(inv => {
+                if (inv.payments && inv.payments.some(p => p.note === chequePaymentNote)) {
+                    currentlyLinkedInvoiceIds.add(inv.id);
+                }
+            });
+
+            const availableInvoices = allInvoices.filter(inv => {
+                const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                const isNotPaid = totalPaid < parseFloat(inv.amount || 0);
+                return isNotPaid || currentlyLinkedInvoiceIds.has(inv.id);
+            }).sort((a,b) => new Date(a.receivedDate) - new Date(b.receivedDate));
+
+            if (availableInvoices.length === 0) {
+                linkContainer.innerHTML = `<p class="text-gray-500 text-sm">No open invoices available to link.</p>`;
+            } else {
+                linkContainer.innerHTML = availableInvoices.map(inv => {
+                    const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                    const amountDue = parseFloat(inv.amount || 0) - totalPaid;
+                    const isChecked = currentlyLinkedInvoiceIds.has(inv.id);
+                    const displayAmountDue = isChecked ? amountDue + parseFloat(chequeToEdit.amount || 0) : amountDue;
+
+                    return `
+                        <label class="flex items-center gap-3 p-2 rounded-md hover:bg-gray-100 cursor-pointer">
+                            <input type="checkbox" name="linkedInvoices" value="${inv.id}" data-due="${displayAmountDue}" data-number="${inv.invoiceNumber}" class="h-4 w-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500" ${isChecked ? 'checked' : ''}>
+                            <span class="text-sm">
+                                <strong>#${inv.invoiceNumber}</strong> - ${inv.issuingParty} (Due: Rs ${displayAmountDue.toLocaleString()})
+                            </span>
+                        </label>
+                    `;
+                }).join('');
+            }
+
+
+            const resolutionSection = document.getElementById('resolution-section');
+            const resolveBtn = document.getElementById('resolve-cheque-btn');
+            if (chequeToEdit.realized === 'Returned' && !chequeToEdit.resolution) {
+                resolutionSection.classList.remove('hidden');
+                resolveBtn.onclick = () => {
+                    const resolveForm = document.getElementById('cheque-resolution-form');
+                    resolveForm.chequeId.value = chequeToEdit.id;
+                    openModal('cheque-resolution-modal');
+                };
+            } else {
+                resolutionSection.classList.add('hidden');
+            }
+
+            const draftBtn = document.getElementById('draft-returned-cheque-btn');
+            if (chequeToEdit.realized === 'Returned') {
+                draftBtn.classList.remove('hidden');
+                draftBtn.onclick = () => { 
+                     const prompt = `You are an accounts assistant for a company in Sri Lanka. Draft a polite but firm follow-up email to ${chequeToEdit.issuingParty} regarding a returned cheque. The cheque number was ${chequeToEdit.chequeNumber} for the amount of Rs ${chequeToEdit.amount}, due on ${chequeToEdit.dueDate}. Inform them that the cheque has been returned by the bank and request an immediate alternative payment to settle the outstanding amount. Keep the tone professional.`;
+                     openGeminiModal("Draft Returned Cheque Email", prompt);
+                };
+            } else {
+                draftBtn.classList.add('hidden');
+            }
+
+            openModal('edit-cheque-modal');
+        };
+        window.openManageInvoiceModal = (id) => {
+            const invoice = allInvoices.find(i => i.id === id); if (!invoice) return;
+            document.getElementById('manage-invoice-number').textContent = invoice.invoiceNumber;
+            document.getElementById('manage-invoice-party').textContent = invoice.issuingParty;
+            document.getElementById('manage-invoice-total').textContent = `Rs ${parseFloat(invoice.amount || 0).toLocaleString()}`;
+            const totalPaid = (invoice.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+            document.getElementById('manage-invoice-paid').textContent = `Rs ${totalPaid.toLocaleString()}`;
+            const amountDue = parseFloat(invoice.amount || 0) - totalPaid;
+            document.getElementById('manage-invoice-due').textContent = `Rs ${amountDue.toLocaleString()}`;
+            const paymentsList = document.getElementById('payments-list');
+            paymentsList.innerHTML = '';
+            if (invoice.payments && invoice.payments.length > 0) {
+                invoice.payments.forEach((p, index) => {
+                    paymentsList.innerHTML += `<div class="bg-gray-50 p-2 rounded text-sm grid grid-cols-5 gap-2 items-center">
+                        <span>${p.date}</span>
+                        <span>${p.method}</span>
+                        <span class="font-semibold">Rs ${parseFloat(p.amount).toLocaleString()}</span>
+                        <span>${p.note || ''}</span>
+                        <button onclick="window.removePayment('${invoice.id}', ${index})" class="text-red-500 hover:text-red-700 justify-self-end pr-2">&#128465;</button>
+                    </div>`;
+                });
+            } else {
+                paymentsList.innerHTML = `<p class="text-gray-500 text-center">No payments recorded.</p>`;
+            }
+            document.getElementById('add-payment-form').invoiceId.value = id;
+            document.getElementById('add-payment-form').paymentDate.value = new Date().toISOString().split('T')[0];
+
+            const draftInvoiceBtn = document.getElementById('draft-reminder-btn');
+            const receivedDate = new Date(invoice.receivedDate + 'T00:00:00');
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            if (amountDue > 0 && receivedDate < today) {
+                 draftInvoiceBtn.classList.remove('hidden');
+                 draftInvoiceBtn.onclick = () => {
+                     const prompt = `You are an accounts assistant for a company in Sri Lanka. Draft a polite but firm reminder email to ${invoice.issuingParty} regarding an overdue credit invoice. The invoice number is ${invoice.invoiceNumber}, issued on ${invoice.receivedDate}. The outstanding amount is Rs ${amountDue.toLocaleString()}. Request them to settle the payment at their earliest convenience. Keep the tone professional.`;
+                     openGeminiModal("Draft Invoice Reminder Email", prompt);
+                 };
+            } else {
+                 draftInvoiceBtn.classList.add('hidden');
+            }
+
+            openModal('manage-invoice-modal');
+        };
+        
+        window.removePayment = (invoiceId, paymentIndex) => {
+            showConfirmationModal('Are you sure you want to remove this payment record?', async () => {
+                const invoice = allInvoices.find(i => i.id === invoiceId);
+                if (!invoice || !invoice.payments) {
+                    showNotification('Could not find invoice or payment.', 'error');
+                    return;
+                }
+                
+                const newPayments = invoice.payments.filter((_, i) => i !== paymentIndex);
+
+                try {
+                    await updateDoc(doc(invoicesCollectionRef, invoiceId), { payments: newPayments });
+                    showNotification('Payment removed successfully!', 'success');
+                } catch (err) {
+                    showNotification('Error removing payment.', 'error');
+                    console.error(err);
+                }
+            });
+        };
+
+        window.openNotesModal = (chequeId) => {
+            const cheque = allCheques.find(c => c.id === chequeId); if (!cheque) return;
+            document.getElementById('notes-cheque-number').textContent = cheque.chequeNumber;
+            document.getElementById('add-note-form').chequeId.value = chequeId;
+            const notesList = document.getElementById('notes-list');
+            notesList.innerHTML = '';
+            if (Array.isArray(cheque.notes) && cheque.notes.length > 0) {
+                cheque.notes.sort((a, b) => new Date(b.date) - new Date(a.date)).forEach(note => {
+                    const noteEl = document.createElement('div'); noteEl.className = 'bg-white p-3 rounded-md shadow-sm';
+                    noteEl.innerHTML = `<p class="text-gray-800">${note.text}</p><p class="text-xs text-gray-400 mt-1">${new Date(note.date).toLocaleString()} by User ${note.user ? note.user.substring(0, 6) : 'N/A'}</p>`;
+                    notesList.appendChild(noteEl);
+                });
+            } else { notesList.innerHTML = `<p class="text-gray-500">No notes yet.</p>`; }
+            openModal('notes-modal');
+        };
+        
+        window.handleDelete = (type, id) => {
+            const collectionRef = type === 'cheques' ? chequesCollectionRef : invoicesCollectionRef;
+            showConfirmationModal(`Are you sure you want to move this item to the recycle bin?`, async () => {
+                try {
+                    await updateDoc(doc(collectionRef, id), { isDeleted: true });
+                    showNotification('Item moved to recycle bin!', 'success');
+                } catch(err) {
+                    showNotification('Error deleting item.', 'error');
+                    console.error(err);
+                }
+            }, 'bg-yellow-500');
+        };
+
+        window.handleDeletePermanently = (type, id) => {
+            const collectionRef = type === 'cheques' ? chequesCollectionRef : invoicesCollectionRef;
+            showConfirmationModal(`This will permanently delete the item. This action cannot be undone. Are you sure?`, async () => {
+                try {
+                    await deleteDoc(doc(collectionRef, id));
+                    showNotification('Item permanently deleted!', 'success');
+                } catch(err) {
+                    showNotification('Error deleting item.', 'error');
+                    console.error(err);
+                }
+            });
+        };
+
+        window.handleRestore = async (type, id) => {
+             const collectionRef = type === 'cheques' ? chequesCollectionRef : invoicesCollectionRef;
+            try {
+                await updateDoc(doc(collectionRef, id), { isDeleted: false });
+                showNotification('Item restored!', 'success');
+            } catch(err) {
+                showNotification('Error restoring item.', 'error');
+                console.error(err);
+            }
+        };
+
+        window.handleAction = async (action) => {
+            const selectedIds = Array.from(document.querySelectorAll('.cheque-checkbox:checked')).map(cb => cb.value);
+            closeModal('cheque-action-modal');
+            if (selectedIds.length === 0) return;
+
+            if (action === 'edit') {
+                if (selectedIds.length > 1) return showNotification("Please select only one cheque to edit.", "error");
+                window.openEditChequeModalWrapper(selectedIds[0]);
+            } else if (action === 'delete') {
+                 showConfirmationModal(`Are you sure you want to move ${selectedIds.length} item(s) to the recycle bin?`, async () => {
+                    try {
+                        const batch = writeBatch(db);
+                        selectedIds.forEach(id => {
+                            batch.update(doc(chequesCollectionRef, id), { isDeleted: true });
+                        });
+                        await batch.commit();
+                        showNotification('Item(s) moved to recycle bin!', 'success');
+                    } catch(err) { 
+                        showNotification('Error deleting item(s).', 'error'); 
+                        console.error(err); 
+                    }
+                 }, 'bg-yellow-500');
+            } else if (action === 'deposit') {
+                const form = document.getElementById('deposit-details-form');
+                form.dataset.ids = JSON.stringify(selectedIds);
+                form.depositDate.value = new Date().toISOString().split('T')[0];
+                openModal('deposit-details-modal');
+            } else if (action === 'undeposit') {
+                try {
+                    const batch = writeBatch(db);
+                    selectedIds.forEach(id => {
+                        batch.update(doc(chequesCollectionRef, id), { depositDate: "", depositBank: "" });
+                    });
+                    await batch.commit();
+                    showNotification('Cheque(s) marked as undeposited!', 'success');
+                } catch (err) {
+                    showNotification('Error updating cheque(s).', 'error');
+                    console.error(err);
+                }
+            } else if (action === 'realize') {
+                 try {
+                    const batch = writeBatch(db);
+                    selectedIds.forEach(id => {
+                        const cheque = allCheques.find(c => c.id === id);
+                        const updateData = { realized: 'Yes' };
+                        if (cheque && !cheque.depositDate) {
+                            updateData.depositDate = new Date().toISOString().split('T')[0];
+                        }
+                        batch.update(doc(chequesCollectionRef, id), updateData);
+                    });
+                    await batch.commit();
+                    showNotification(`Cheque(s) marked as Realized!`, 'success');
+                } catch(err) { showNotification('Error updating cheque(s).', 'error'); console.error(err); }
+            } else if (action === 'unrealize') {
+                 try {
+                    const batch = writeBatch(db);
+                    selectedIds.forEach(id => {
+                        batch.update(doc(chequesCollectionRef, id), { realized: 'No' });
+                    });
+                    await batch.commit();
+                    showNotification(`Cheque(s) marked as Unrealized!`, 'success');
+                } catch(err) { showNotification('Error updating cheque(s).', 'error'); console.error(err); }
+            } else if (action === 'pd_schedule') {
+                window._pdSelectedIds = selectedIds;
+                openModal('reports-modal', 'cheques');
+                document.getElementById('report-type-selector').value = 'pd_schedule';
+                document.getElementById('pd-header-fields').classList.remove('hidden');
+                document.querySelectorAll('#reports-form input[name="startDate"], #reports-form input[name="endDate"]').forEach(el => {
+                    el.closest('div').classList.add('hidden');
+                });
+                generateReport();
+                return;
+            }
+            document.getElementById('select-all-cheques').checked = false;
+            updateMainActionButtonState();
+        };
+
+        window.handleImport = (type) => { const input = document.getElementById('csv-import-input'); input.dataset.importType = type; input.click(); };
+        window.handleCSVFile = (file) => {
+            const type = document.getElementById('csv-import-input').dataset.importType;
+            if (!file || !type) return;
+            const reader = new FileReader();
+            reader.onload = async (e) => {
+                const text = e.target.result;
+                function parseCSV(csvText) {
+                    const lines = csvText.replace(/\r/g, '').split('\n').filter(line => line.trim() !== '');
+                    if (lines.length < 2) return [];
+                    const headers = lines[0].split(',').map(h => h.trim());
+                    const result = [];
+                    for (let i = 1; i < lines.length; i++) {
+                        const obj = {};
+                        const currentline = [];
+                        let inQuotes = false;
+                        let field = '';
+                        for (let j = 0; j < lines[i].length; j++) {
+                            const char = lines[i][j];
+                            if (char === '"' && inQuotes && lines[i][j + 1] === '"') {
+                                field += '"';
+                                j++;
+                                continue;
+                            }
+                            if (char === '"') {
+                                inQuotes = !inQuotes;
+                                continue;
+                            }
+                            if (char === ',' && !inQuotes) {
+                                currentline.push(field);
+                                field = '';
+                                continue;
+                            }
+                            field += char;
+                        }
+                        currentline.push(field);
+                        if (currentline.length === headers.length) {
+                            for (let k = 0; k < headers.length; k++) {
+                                obj[headers[k]] = currentline[k];
+                            }
+                            result.push(obj);
+                        } else {
+                            console.warn(`CSV Parsing Warning: Mismatched column count on line ${i + 1}.`, {expected: headers.length, found: currentline.length, line: lines[i]});
+                        }
+                    }
+                    return result;
+                }
+                const rows = parseCSV(text);
+                if (rows.length === 0) { showNotification('Could not find any data rows in the CSV file.', 'error'); return; }
+                
+                const collectionRef = type === 'cheques' ? chequesCollectionRef : invoicesCollectionRef;
+                const batch = writeBatch(db);
+
+                rows.forEach(row => {
+                    if (Object.values(row).every(field => !field)) return; 
+                    if (row.amount) row.amount = parseFloat(row.amount) || 0;
+                    if (row.isDeleted) row.isDeleted = (row.isDeleted.toLowerCase() === 'true'); else row.isDeleted = false;
+                    
+                    if (type === 'invoices') {
+                        if (row.payments && typeof row.payments === 'string') {
+                            try {
+                                row.payments = JSON.parse(row.payments);
+                            } catch (err) {
+                                console.error('Could not parse payments for invoice:', row.invoiceNumber, err);
+                                row.payments = [];
+                            }
+                        } else if (!row.payments) {
+                           row.payments = [];
+                        }
+                    }
+
+                    if (type === 'cheques') {
+                         if (row.notes && typeof row.notes === 'string') {
+                            try {
+                               row.notes = JSON.parse(row.notes);
+                            } catch (err) {
+                                console.error('Could not parse notes for cheque:', row.chequeNumber, err);
+                                row.notes = [];
+                            }
+                        } else if (!row.notes) {
+                           row.notes = [];
+                        }
+                    }
+
+                    const newDocRef = doc(collectionRef);
+                    batch.set(newDocRef, row);
+                });
+                try {
+                    await batch.commit();
+                    showNotification(`${rows.length} records imported successfully.`, 'success');
+                } catch (err) {
+                    showNotification('Error importing data.', 'error');
+                    console.error(err);
+                }
+            };
+            reader.readAsText(file);
+        };
+        window.handleExport = (type) => { 
+            const data = type === 'cheques' ? [...allCheques, ...deletedCheques] : [...allInvoices, ...deletedInvoices]; 
+            if (data.length === 0) { showNotification('No data to export.', 'error'); return; } 
+            
+            const headers = Object.keys(data[0] || {}).filter(h => h !== 'id');
+            const csvRows = [headers.join(',')];
+
+            data.forEach(row => { 
+                const values = headers.map(header => { 
+                    let value = row[header] === null || row[header] === undefined ? '' : row[header];
+                    if (Array.isArray(value) || (typeof value === 'object' && value !== null)) {
+                        value = JSON.stringify(value);
+                    }
+                    
+                    const stringValue = String(value);
+                    if (stringValue.includes(',') || stringValue.includes('"') || stringValue.includes('\n')) {
+                        const escaped = stringValue.replace(/"/g, '""'); 
+                        return `"${escaped}"`; 
+                    }
+                    return stringValue;
+                }); 
+                csvRows.push(values.join(',')); 
+            }); 
+            const csvString = csvRows.join('\r\n'); 
+            const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' }); 
+            const link = document.createElement('a'); 
+            link.href = URL.createObjectURL(blob); 
+            link.download = `${type}_export_full_${new Date().toISOString().split('T')[0]}.csv`; 
+            link.click(); 
+        };
+        window.downloadSample = (type) => { const chequeHeaders = "chequeNumber,type,issuingParty,accountNumber,accountName,bankName,bankBranch,bankCode,branchCode,amount,dueDate,collectedDate,depositDate,realized,depositBank,collectedAgent,invoiceNo,receiptNo"; const invoiceHeaders = "invoiceNumber,issuingParty,amount,receivedDate,salesPerson,note"; const headers = type === 'cheques' ? chequeHeaders : invoiceHeaders; const blob = new Blob([headers], { type: 'text/csv;charset=utf-8;' }); const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = `${type}_sample.csv`; link.click(); };
+        
+        function populateReportDepositBankDropdown() {
+            const select = document.querySelector('#reports-form select[name="reportDepositBank"]');
+            if (!select) return;
+            const currentValue = select.value;
+            
+            const defaultBanks = ['NTB', 'Peoples', 'Other'];
+            const customBanks = [...new Set(allCheques.map(c => c.depositBank).filter(b => b && b !== 'None' && !defaultBanks.includes(b)))].sort();
+            
+            let html = `
+                <option value="">All Banks</option>
+                <option value="none">None / Not Specified</option>
+                <option value="NTB">NTB</option>
+                <option value="Peoples">Peoples</option>
+                <option value="Other">Other</option>
+            `;
+            
+            customBanks.forEach(bank => {
+                html += `<option value="${bank}">${bank}</option>`;
+            });
+            
+            select.innerHTML = html;
+            if ([...select.options].some(opt => opt.value === currentValue)) {
+                select.value = currentValue;
+            } else {
+                select.value = "";
+            }
+        }
+
+        function setupReportsModal(context) {
+            window._pdSelectedIds = null;
+            const form = document.getElementById('reports-form');
+            form.reset();
+            form.dataset.context = context;
+            document.getElementById('reports-title').textContent = `Generate ${context.charAt(0).toUpperCase() + context.slice(1)} Report`;
+            
+            const reportTypeSelector = document.getElementById('report-type-selector');
+            
+            if (context === 'cheques') {
+                reportTypeSelector.innerHTML = `
+                    <option value="upcoming">Upcoming</option>
+                    <option value="undeposited">Undeposited</option>
+                    <option value="realized">Realized</option>
+                    <option value="returned">Returned</option>
+                    <option value="pd_schedule">PD Schedule (for Deposit)</option>
+                    <option value="past_deposits">Past Deposits Statement</option>
+                `;
+            } else { // invoices
+                reportTypeSelector.innerHTML = `
+                    <option value="all_invoices">All Invoices</option>
+                    <option value="paid">Paid</option>
+                    <option value="partially_paid">Partially Paid</option>
+                    <option value="not_collected">Not Collected</option>
+                `;
+            }
+            populateReportDepositBankDropdown();
+            const reportType = reportTypeSelector.value;
+            const showHeader = reportType === 'pd_schedule' || reportType === 'past_deposits';
+            document.getElementById('pd-header-fields').classList.toggle('hidden', !showHeader);
+            document.getElementById('report-deposit-bank-container').classList.toggle('hidden', reportType !== 'past_deposits' && reportType !== 'upcoming');
+            const hideDates = reportType === 'pd_schedule';
+            document.querySelectorAll('#reports-form input[name="startDate"], #reports-form input[name="endDate"]').forEach(el => {
+                el.closest('div').classList.toggle('hidden', hideDates);
+            });
+            generateReport();
+        }
+
+        function generateReport() {
+            const form = document.getElementById('reports-form');
+            const context = form.dataset.context;
+            const reportType = form.reportType.value;
+            const startDate = form.startDate.value;
+            const endDate = form.endDate.value;
+            const sortOrder = form.sortOrder.value;
+            
+            let results = [];
+            const head = document.getElementById('report-table-head');
+            const body = document.getElementById('report-table-body');
+
+            if (context === 'cheques') {
+                const depositBank = form.reportDepositBank.value;
+                const filterByDate = (cheque) => {
+                    const dueDate = new Date(cheque.dueDate + 'T00:00:00');
+                    const depositDate = cheque.depositDate ? new Date(cheque.depositDate + 'T00:00:00') : null;
+                    const start = startDate ? new Date(startDate + 'T00:00:00') : null;
+                    const end = endDate ? new Date(endDate + 'T23:59:59') : null;
+                    const dateToCheck = (reportType === 'realized' && depositDate) ? depositDate : dueDate;
+                    if (!dateToCheck) return false;
+                    if (start && dateToCheck < start) return false;
+                    if (end && dateToCheck > end) return false;
+                    return true;
+                };
+
+                switch (reportType) {
+                    case 'upcoming': 
+                        results = allCheques.filter(c => {
+                            if (!filterByDate(c)) return false;
+                            if (depositBank) {
+                                if (depositBank === 'none') {
+                                    if (c.depositBank && c.depositBank !== 'None') return false;
+                                } else {
+                                    if (c.depositBank !== depositBank) return false;
+                                }
+                            }
+                            return true;
+                        }); 
+                        break;
+                    case 'undeposited': results = allCheques.filter(c => !c.depositDate && filterByDate(c)); break;
+                    case 'realized': results = allCheques.filter(c => (c.realized === 'Yes' || c.realized === 'Resolved') && c.depositDate && filterByDate(c)); break;
+                    case 'returned': results = allCheques.filter(c => c.realized === 'Returned' && filterByDate(c)); break;
+                    case 'pd_schedule':
+                        results = allCheques.filter(c => {
+                            // If specific IDs were selected via checkbox, only include those
+                            if (window._pdSelectedIds && window._pdSelectedIds.length > 0) {
+                                return window._pdSelectedIds.includes(c.id);
+                            }
+                            // New Logic:
+                            // 1. Must be undeposited
+                            if (c.depositDate) return false; 
+                            
+                            // 2. Filter by DUE DATE
+                            const dueDate = new Date(c.dueDate + 'T00:00:00');
+                            const start = startDate ? new Date(startDate + 'T00:00:00') : null;
+                            const end = endDate ? new Date(endDate + 'T23:59:59') : null;
+
+                            if (!dueDate) return false;
+                            if (start && dueDate < start) return false;
+                            if (end && dueDate > end) return false;
+                            
+                            return true;
+                        });
+                        // clear the selected IDs after use so subsequent normal reports work
+                        window._pdSelectedIds = null;
+                        break;
+                    case 'past_deposits':
+                        results = allCheques.filter(c => {
+                            if (!c.depositDate) return false;
+                            const depositBank = form.reportDepositBank.value;
+                            if (depositBank && c.depositBank !== depositBank) return false;
+                            const depositDate = new Date(c.depositDate + 'T00:00:00');
+                            const start = startDate ? new Date(startDate + 'T00:00:00') : null;
+                            const end = endDate ? new Date(endDate + 'T23:59:59') : null;
+                            if (!depositDate) return false;
+                            if (start && depositDate < start) return false;
+                            if (end && depositDate > end) return false;
+                            return true;
+                        });
+                        break;
+                }
+
+                results.sort((a, b) => {
+                    const dateA = new Date(a.dueDate);
+                    const dateB = new Date(b.dueDate);
+                    return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
+                });
+
+                if (reportType === 'pd_schedule' || reportType === 'past_deposits') {
+                    const isPast = reportType === 'past_deposits';
+                    head.innerHTML = `<tr><th class="table-header">Due Date</th><th class="table-header">Cheque #</th><th class="table-header">Account Name</th><th class="table-header">Bank Code</th><th class="table-header">Branch Code</th><th class="table-header">Account No</th><th class="table-header">Issuing Party</th><th class="table-header">Amount</th>${isPast ? '<th class="table-header">Deposit Date</th><th class="table-header">Deposit Bank</th>' : ''}</tr>`;
+                    body.innerHTML = results.map(c => `<tr><td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td><td class="table-cell">${c.chequeNumber}</td><td class="table-cell">${c.accountName || ''}</td><td class="table-cell">${c.bankCode || ''}</td><td class="table-cell">${c.branchCode || ''}</td><td class="table-cell">${c.accountNumber || ''}</td><td class="table-cell">${c.issuingParty}</td><td class="table-cell">Rs ${parseFloat(c.amount||0).toLocaleString()}</td>${isPast ? `<td class="table-cell">${formatDate(c.depositDate, currentDateFormat)}</td><td class="table-cell">${c.depositBank || 'N/A'}</td>` : ''}</tr>`).join('');
+                } else {
+                    head.innerHTML = `<tr><th class="table-header">Cheque #</th><th class="table-header">Issuing Party</th><th class="table-header">Account No</th><th class="table-header">Account Name</th><th class="table-header">Amount</th><th class="table-header">Due Date</th><th class="table-header">Bank</th><th class="table-header">Deposit Bank</th></tr>`;
+                    body.innerHTML = results.map(c => `<tr><td class="table-cell">${c.chequeNumber}</td><td class="table-cell">${c.issuingParty}</td><td class="table-cell">${c.accountNumber || '-'}</td><td class="table-cell">${c.accountName || '-'}</td><td class="table-cell">Rs ${parseFloat(c.amount||0).toLocaleString()}</td><td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td><td class="table-cell">${c.bankName || 'N/A'}</td><td class="table-cell">${c.depositBank || 'N/A'}</td></tr>`).join('');
+                }
+
+            } else { // context === 'invoices'
+                const filterByDate = (invoice) => {
+                    const receivedDate = new Date(invoice.receivedDate + 'T00:00:00');
+                    const start = startDate ? new Date(startDate + 'T00:00:00') : null;
+                    const end = endDate ? new Date(endDate + 'T23:59:59') : null;
+                    if (!receivedDate) return false;
+                    if (start && receivedDate < start) return false;
+                    if (end && receivedDate > end) return false;
+                    return true;
+                };
+
+                let baseInvoices = allInvoices.filter(filterByDate);
+
+                switch(reportType) {
+                    case 'paid': results = baseInvoices.filter(i => ((i.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0)) >= parseFloat(i.amount || 0)); break;
+                    case 'partially_paid': results = baseInvoices.filter(i => { const paid = (i.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0); return paid > 0 && paid < parseFloat(i.amount || 0); }); break;
+                    case 'not_collected': results = baseInvoices.filter(i => ((i.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0)) === 0); break;
+                    default: results = baseInvoices; break;
+                }
+
+                results.sort((a, b) => {
+                    const dateA = new Date(a.receivedDate);
+                    const dateB = new Date(b.receivedDate);
+                    return sortOrder === 'asc' ? dateA - dateB : dateB - dateA;
+                });
+
+                head.innerHTML = `<tr><th class="table-header">Invoice #</th><th class="table-header">Issuing Party</th><th class="table-header">Amount</th><th class="table-header">Received Date</th><th class="table-header">Amount Due</th></tr>`;
+                body.innerHTML = results.map(i => {
+                    const totalPaid = (i.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                    const amountDue = parseFloat(i.amount || 0) - totalPaid;
+                    return `<tr><td class="table-cell">${i.invoiceNumber}</td><td class="table-cell">${i.issuingParty}</td><td class="table-cell">Rs ${parseFloat(i.amount||0).toLocaleString()}</td><td class="table-cell">${formatDate(i.receivedDate, currentDateFormat)}</td><td class="table-cell">Rs ${amountDue.toLocaleString()}</td></tr>`
+                }).join('');
+            }
+            
+            const total = results.reduce((sum, item) => sum + parseFloat(item.amount || 0), 0);
+            if (reportType === 'pd_schedule' || reportType === 'past_deposits') {
+                document.getElementById('report-summary').textContent = `Total Deposit Amount: Rs ${total.toLocaleString()} | Total Cheques: ${results.length}`;
+            } else if (context === 'cheques') {
+                document.getElementById('report-summary').textContent = `Total Amount: Rs ${total.toLocaleString()} | Total Cheques: ${results.length}`;
+            } else {
+                document.getElementById('report-summary').textContent = `Total Amount: Rs ${total.toLocaleString()} | Total Invoices: ${results.length}`;
+            }
+        }
+
+        window.exportReportAsPDF = () => {
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const type = document.getElementById('report-type-selector').value;
+            const title = `${type.charAt(0).toUpperCase() + type.slice(1)} Report`;
+            const summary = document.getElementById('report-summary').textContent;
+            doc.text(title, 14, 16);
+            doc.setFontSize(10);
+            doc.text(summary, 14, 22);
+            doc.autoTable({ html: '#report-output table', startY: 28, theme: 'grid', styles: { fontSize: 8 }, headStyles: { fillColor: [22, 160, 133] } });
+            doc.save(`${type}_report_${new Date().toISOString().split('T')[0]}.pdf`);
+        };
+
+        window.exportReportAsExcel = () => {
+            const type = document.getElementById('report-type-selector').value;
+            const table = document.querySelector('#report-output table');
+            if (!table) {
+                showNotification('No report data to export.', 'error');
+                return;
+            }
+            const wb = XLSX.utils.table_to_book(table, { sheet: "Report" });
+            XLSX.writeFile(wb, `${type}_report_${new Date().toISOString().split('T')[0]}.xlsx`);
+        };
+        
+        window.exportReportAsWord = () => {
+            const type = document.getElementById('report-type-selector').value;
+            if (type !== 'pd_schedule' && type !== 'past_deposits') {
+                showNotification('Word export is only available for PD Schedule and Past Deposits reports.', 'error');
+                return;
+            }
+
+            const head = document.getElementById('report-table-head').innerHTML;
+            const body = document.getElementById('report-table-body').innerHTML;
+            const summary = document.getElementById('report-summary').textContent;
+            const title = type === 'past_deposits' ? 'Past Deposits Statement' : 'PD Schedule for Deposit';
+
+            const getVal = (name) => document.querySelector(`[name="${name}"]`).value || '____________________';
+            const headerLines = `
+                <p><strong>Company Name:</strong> ${getVal('pdCompanyName')}</p>
+                <p><strong>Account Number:</strong> ${getVal('pdAccountNumber')}</p>
+                <p><strong>Branch:</strong> ${getVal('pdBranch')}</p>
+                <p><strong>Deposit Bank:</strong> ${getVal('pdDepositBank')}</p>
+                <p><strong>Date:</strong> ${getVal('pdDate')}</p>
+            `;
+
+            const htmlContent = `
+                <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+                <head><meta charset='utf-8'><title>${title}</title></head>
+                <body>
+                    <h1>${title}</h1>
+                    ${headerLines}
+                    <hr>
+                    <p><strong>${summary}</strong></p>
+                    <table border="1" style="border-collapse: collapse; width: 100%;">
+                        <thead>${head}</thead>
+                        <tbody>${body}</tbody>
+                    </table>
+                </body>
+                </html>
+            `;
+
+            const blob = new Blob(['\ufeff', htmlContent], {
+                type: 'application/msword'
+            });
+            
+            const link = document.createElement('a');
+            link.href = URL.createObjectURL(blob);
+            link.download = `${type}_report_${new Date().toISOString().split('T')[0]}.doc`;
+            link.click();
+        };
+
+        function handleSort(thElement, type) {
+            if (!thElement) return; // Check if a TH element was actually clicked
+            const sortKey = thElement.dataset.sortKey;
+            if (!sortKey) return;
+            const sortState = type === 'cheques' ? chequeSortState : invoiceSortState;
+            if (sortState.key === sortKey) {
+                sortState.direction = sortState.direction === 'asc' ? 'desc' : 'asc';
+            } else {
+                sortState.key = sortKey;
+                sortState.direction = 'asc';
+            }
+            if (type === 'cheques') {
+                renderCheques();
+            } else {
+                renderInvoices();
+            }
+        }
+        
+        function updateSortIndicators(type) {
+            const { key, direction } = type === 'cheques' ? chequeSortState : invoiceSortState;
+            const headers = document.querySelectorAll(`#${type}-table-head th[data-sort-key]`);
+
+            headers.forEach(header => {
+                // Remove existing sort indicators by finding the specific text node
+                Array.from(header.childNodes).forEach(node => {
+                    if (node.nodeType === Node.TEXT_NODE && (node.textContent.includes('↑') || node.textContent.includes('↓'))) {
+                        header.removeChild(node);
+                    }
+                });
+
+                // Add the new sort indicator if this is the active column
+                if (header.dataset.sortKey === key) {
+                    const indicator = document.createTextNode(` ${direction === 'asc' ? '↑' : '↓'}`);
+                    const resizer = header.querySelector('.resizer');
+                    if (resizer) {
+                        // Insert the indicator before the resizer div
+                        header.insertBefore(indicator, resizer);
+                    } else {
+                        // Fallback if resizer is not found
+                        header.appendChild(indicator);
+                    }
+                }
+            });
+        }
+        
+        function showNotification(message, type) {
+            const notification = document.getElementById('notification');
+            const messageSpan = document.getElementById('notification-message');
+            messageSpan.textContent = message;
+            notification.classList.remove('hidden', 'bg-green-500', 'bg-red-500');
+            if (type === 'success') {
+                notification.classList.add('bg-green-500');
+            } else {
+                notification.classList.add('bg-red-500');
+            }
+            notification.classList.remove('opacity-0');
+            setTimeout(() => {
+                notification.classList.add('opacity-0');
+                setTimeout(() => {
+                    notification.classList.add('hidden');
+                }, 300);
+            }, 3000);
+        }
+
+        function showConfirmationModal(message, onConfirm, okButtonClass = 'bg-red-600') {
+            document.getElementById('confirmation-message').textContent = message;
+            const confirmBtn = document.getElementById('confirm-ok-btn');
+            const cancelBtn = document.getElementById('confirm-cancel-btn');
+            
+            confirmBtn.className = `font-semibold py-2 px-6 rounded-lg text-white ${okButtonClass}`;
+            
+            const confirmClickHandler = () => {
+                onConfirm();
+                closeModal('confirmation-modal');
+                cleanup();
+            };
+            
+            const cancelClickHandler = () => {
+                closeModal('confirmation-modal');
+                cleanup();
+            };
+
+            function cleanup() {
+                confirmBtn.removeEventListener('click', confirmClickHandler);
+                cancelBtn.removeEventListener('click', cancelClickHandler);
+            }
+
+            confirmBtn.addEventListener('click', confirmClickHandler);
+            cancelBtn.addEventListener('click', cancelClickHandler);
+            
+            openModal('confirmation-modal');
+        }
+
+        function updateMainActionButtonState() {
+            const selectedCount = document.querySelectorAll('.cheque-checkbox:checked').length;
+            document.getElementById('main-action-btn').disabled = selectedCount === 0;
+        }
+
+        // --- Init ---
+        // Must be wrapped in DOMContentLoaded to ensure elements exist before attaching listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            setupEventListeners();
+
+            // --- 3-Month Date Picker ---
+            const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+            const dayNames = ['Su','Mo','Tu','We','Th','Fr','Sa'];
+
+            const renderMonthGrid = (year, month, selectedDate) => {
+                const firstDay = new Date(year, month, 1).getDay();
+                const daysInMonth = new Date(year, month + 1, 0).getDate();
+                const today = new Date(); today.setHours(0,0,0,0);
+                let html = `<div class="month-grid"><h4>${monthNames[month]} ${year}</h4><table><tr>${dayNames.map(d => `<th>${d}</th>`).join('')}</tr><tr>`;
+                for (let i = 0; i < firstDay; i++) html += '<td></td>';
+                for (let d = 1; d <= daysInMonth; d++) {
+                    const dateStr = `${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+                    const cls = selectedDate === dateStr ? 'selected' : (new Date(year, month, d).getTime() === today.getTime() ? 'today' : '');
+                    html += `<td data-date="${dateStr}" class="${cls}">${d}</td>`;
+                    if ((firstDay + d) % 7 === 0 && d < daysInMonth) html += '</tr><tr>';
+                }
+                html += '</tr></table></div>';
+                return html;
+            };
+
+            document.querySelectorAll('.dt-btn').forEach(btn => {
+                const wrap = btn.closest('.dt-wrap');
+                const input = wrap.querySelector('input');
+                const popup = wrap.nextElementSibling;
+
+                btn.addEventListener('click', (e) => {
+                    e.stopPropagation();
+                    if (window.innerWidth < 480) { input.focus(); input.showPicker(); return; }
+                    document.querySelectorAll('.dt-popup').forEach(p => { if (p !== popup) p.classList.add('hidden'); });
+                    if (!popup.classList.contains('hidden')) { popup.classList.add('hidden'); return; }
+                    const ref = input.value ? new Date(input.value + 'T00:00:00') : new Date();
+                    const baseYear = ref.getFullYear(), baseMonth = ref.getMonth();
+                    popup.innerHTML = `
+                        <div class="dt-nav">
+                            <button type="button" data-offset="-3">&larr; 3 Months</button>
+                            <button type="button" data-offset="0">Today</button>
+                            <button type="button" data-offset="3">3 Months &rarr;</button>
+                        </div>
+                        <div class="month-grids">${[-1,0,1].map(offset => {
+                            const m = baseMonth + offset;
+                            const y = baseYear + Math.floor(m / 12);
+                            return renderMonthGrid(y, ((m % 12) + 12) % 12, input.value);
+                        }).join('')}</div>`;
+                    popup.classList.remove('hidden');
+                });
+
+                popup.addEventListener('click', (e) => {
+                    const td = e.target.closest('td[data-date]');
+                    if (td) { input.value = td.dataset.date; popup.classList.add('hidden'); return; }
+                    const navBtn = e.target.closest('.dt-nav button[data-offset]');
+                    if (navBtn) {
+                        const offset = parseInt(navBtn.dataset.offset);
+                        const ref = input.value ? new Date(input.value + 'T00:00:00') : new Date();
+                        ref.setMonth(ref.getMonth() + offset);
+                        const baseYear = ref.getFullYear(), baseMonth = ref.getMonth();
+                        popup.querySelector('.month-grids').innerHTML = [-1,0,1].map(off => {
+                            const m = baseMonth + off;
+                            const y = baseYear + Math.floor(m / 12);
+                            return renderMonthGrid(y, ((m % 12) + 12) % 12, input.value);
+                        }).join('');
+                    }
+                });
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.dt-popup') && !e.target.closest('.dt-btn')) {
+                    document.querySelectorAll('.dt-popup').forEach(p => p.classList.add('hidden'));
+                }
+            });
+
+            const table = document.getElementById('cheques-table');
+            const headers = table.querySelectorAll('th');
+            let thElm;
+            let startOffset;
+
+            headers.forEach(th => {
+                const resizer = th.querySelector('.resizer');
+                if (resizer) {
+                    resizer.addEventListener('mousedown', function (e) {
+                        e.stopPropagation(); // Prevent sort from triggering
+                        thElm = th;
+                        startOffset = th.offsetWidth - e.pageX;
+                    });
+                }
+            });
+
+            document.addEventListener('mousemove', function (e) {
+                if (thElm) {
+                    thElm.style.width = startOffset + e.pageX + 'px';
+                }
+            });
+
+            document.addEventListener('mouseup', function () {
+                thElm = undefined;
+            });
+        });
+
+    </script>
+</body>
+</html>
