@@ -24,13 +24,12 @@
             padding: 12px 16px;
             white-space: nowrap; /* Reverted for neater columns */
         }
-        .table-cell {
+        .table-cell, .table-header {
             overflow: hidden;
             text-overflow: ellipsis;
         }
         #cheques-table, #invoices-table {
-            width: max-content;
-            min-width: 100%;
+            width: auto;
             border-collapse: collapse;
             table-layout: fixed;
         }
@@ -62,7 +61,7 @@
             width: 3px;
             margin-left: -1px;
             border-radius: 2px;
-            background-color: rgba(100, 116, 139, 0.55);
+            background-color: rgba(71, 85, 105, 0.75);
         }
         .resizer:hover, .resizer.resizing {
             background-color: rgba(37, 99, 235, 0.35);
@@ -312,7 +311,7 @@
                 <input type="text" id="cheque-search" placeholder="Search by any field..." class="w-full p-2 mb-4 border border-gray-300 rounded-lg">
                 <div class="overflow-x-auto bg-white rounded-lg shadow hide-mobile">
                     <table class="w-full text-sm text-left" id="cheques-table">
-                        <colgroup id="cheques-colgroup"><col style="width:40px"><col style="width:110px"><col style="width:110px"><col style="width:90px"><col style="width:260px"><col style="width:130px"><col style="width:130px"><col style="width:130px"><col style="width:180px"><col style="width:280px"><col style="width:130px"><col style="width:110px"><col style="width:140px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col style="width:140px"><col style="width:140px"><col style="width:110px"></colgroup>
+                        <colgroup id="cheques-colgroup"><col style="width:40px"><col style="width:110px"><col style="width:110px"><col style="width:90px"><col style="width:360px"><col style="width:150px"><col style="width:140px"><col style="width:130px"><col style="width:180px"><col style="width:280px"><col style="width:130px"><col style="width:110px"><col style="width:140px"><col style="width:130px"><col style="width:110px"><col style="width:110px"><col style="width:140px"><col style="width:140px"><col style="width:110px"></colgroup>
                         <thead id="cheques-table-head" class="bg-gray-100 text-gray-700 uppercase text-xs">
                             <tr>
                                 <th class="table-header"><input type="checkbox" id="select-all-cheques"><div class="resizer"></div></th>
@@ -2811,9 +2810,9 @@
 
             // Excel-style column resizing: drag a header's right edge to resize,
             // double-click it to reset that column. Widths are saved per browser.
-            const COL_WIDTHS_KEY = 'cheque-invoice-col-widths-v1';
+            const COL_WIDTHS_KEY = 'cheque-invoice-col-widths-v2';
             const DEFAULT_COL_WIDTHS = {
-                'cheques-table': [40,110,110,90,260,130,130,130,180,280,130,110,140,130,110,110,140,140,110],
+                'cheques-table': [40,110,110,90,360,150,140,130,180,280,130,110,140,130,110,110,140,140,110],
                 'invoices-table': [120,260,140,140,150,140,120,110]
             };
             function loadColWidths() {
@@ -2837,6 +2836,17 @@
                     if (w) col.style.width = w + 'px';
                 });
                 const currentWidths = () => Array.from(cols).map((col, i) => parseInt(col.style.width, 10) || defaults[i] || 100);
+                // Fixed layout: the table width must equal the sum of column
+                // widths, otherwise the browser redistributes extra space and
+                // columns cannot be narrowed below their content width.
+                const applyTableWidth = () => { table.style.width = currentWidths().reduce((a, b) => a + b, 0) + 'px'; };
+                applyTableWidth();
+                // A drag ends with a click; if the pointer ends over the same
+                // header that click would sort. Swallow the first click after a drag.
+                let suppressClickUntil = 0;
+                table.addEventListener('click', function (e) {
+                    if (Date.now() < suppressClickUntil) { e.stopPropagation(); e.preventDefault(); }
+                }, true);
                 table.querySelectorAll('th').forEach((th, index) => {
                     const resizer = th.querySelector('.resizer');
                     if (!resizer || !cols[index]) return;
@@ -2851,12 +2861,14 @@
                         const onMove = (ev) => {
                             const newWidth = Math.max(36, Math.round(startWidth + (ev.clientX - startX)));
                             cols[index].style.width = newWidth + 'px';
+                            applyTableWidth();
                         };
-                        const onUp = () => {
+                        const onUp = (ev) => {
                             document.removeEventListener('pointermove', onMove);
                             document.removeEventListener('pointerup', onUp);
                             resizer.classList.remove('resizing');
                             document.body.classList.remove('col-resizing');
+                            if (Math.abs(ev.clientX - startX) > 3) suppressClickUntil = Date.now() + 400;
                             saveColWidths(tableId, currentWidths());
                         };
                         document.addEventListener('pointermove', onMove);
@@ -2867,6 +2879,7 @@
                         e.stopPropagation();
                         if (defaults[index]) {
                             cols[index].style.width = defaults[index] + 'px';
+                            applyTableWidth();
                             saveColWidths(tableId, currentWidths());
                         }
                     });
