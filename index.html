@@ -23,6 +23,8 @@
         .table-cell, .table-header {
             padding: 12px 16px;
             white-space: nowrap; /* Reverted for neater columns */
+        }
+        .table-cell {
             overflow: hidden;
             text-overflow: ellipsis;
         }
@@ -44,15 +46,29 @@
             position: absolute;
             top: 0;
             right: 0;
-            width: 10px;
+            width: 14px;
             cursor: col-resize;
             user-select: none;
             height: 100%;
             touch-action: none;
-            z-index: 2;
+            z-index: 3;
+        }
+        .resizer::after {
+            content: '';
+            position: absolute;
+            top: 25%;
+            bottom: 25%;
+            left: 50%;
+            width: 3px;
+            margin-left: -1px;
+            border-radius: 2px;
+            background-color: rgba(100, 116, 139, 0.55);
         }
         .resizer:hover, .resizer.resizing {
             background-color: rgba(37, 99, 235, 0.35);
+        }
+        .resizer:hover::after, .resizer.resizing::after {
+            background-color: rgba(37, 99, 235, 0.9);
         }
         body.col-resizing, body.col-resizing * {
             cursor: col-resize !important;
@@ -2829,7 +2845,7 @@
                         e.preventDefault();
                         e.stopPropagation(); // Prevent sort from triggering
                         const startX = e.clientX;
-                        const startWidth = cols[index].getBoundingClientRect().width;
+                        const startWidth = th.getBoundingClientRect().width || cols[index].getBoundingClientRect().width || defaults[index] || 100;
                         resizer.classList.add('resizing');
                         document.body.classList.add('col-resizing');
                         const onMove = (ev) => {
