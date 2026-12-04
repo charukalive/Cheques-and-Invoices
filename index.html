@@ -286,14 +286,15 @@
                         <thead id="cheques-table-head" class="bg-gray-100 text-gray-700 uppercase text-xs">
                             <tr>
                                 <th class="table-header"><input type="checkbox" id="select-all-cheques"></th>
+                                <th class="table-header">Actions</th>
                                 <th class="table-header" data-sort-key="chequeNumber">Cheque #<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="type">Type<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="issuingParty">Issuing Party<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="amount">Amount<div class="resizer"></div></th>
+                                <th class="table-header" data-sort-key="dueDate">Due Date<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="accountNumber">Account No<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="accountName">Account Name<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="bankCode">Bank/Branch/Code<div class="resizer"></div></th>
-                                <th class="table-header" data-sort-key="amount">Amount<div class="resizer"></div></th>
-                                <th class="table-header" data-sort-key="dueDate">Due Date<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="collectedDate">Collected<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="depositDate">Deposited? <div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="depositDate">Deposited Date<div class="resizer"></div></th>
@@ -303,7 +304,6 @@
                                 <th class="table-header">Status<div class="resizer"></div></th>
                                 <th class="table-header" data-sort-key="collectedAgent">Agent<div class="resizer"></div></th>
                                 <th class="table-header">Notes<div class="resizer"></div></th>
-                                <th class="table-header">Actions</th>
                             </tr>
                         </thead>
                         <tbody id="cheques-table-body"></tbody>
@@ -1132,7 +1132,7 @@
                 const realizedClass = String(realized).toLowerCase().replace(' ', '-');
                 const notesCount = Array.isArray(cheque.notes) ? cheque.notes.length : 0;
                 const resolutionText = cheque.resolution ? `<span class="status-badge status-resolved">${cheque.resolution.type}</span>` : '';
-                const row = `<tr class="${rowClass} border-b"><td class="table-cell"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"></td><td class="table-cell font-medium">${cheque.chequeNumber}</td><td class="table-cell">${cheque.type || 'N/A'}</td><td class="table-cell">${cheque.issuingParty}</td><td class="table-cell">${cheque.accountNumber || '-'}</td><td class="table-cell">${cheque.accountName || '-'}</td><td class="table-cell">${cheque.bankName || ''} ${cheque.bankBranch || ''} (${cheque.bankCode || 'N/A'}-${cheque.branchCode || 'N/A'})</td><td class="table-cell">Rs ${parseFloat(cheque.amount || 0).toLocaleString()}</td><td class="table-cell">${formatDate(cheque.dueDate, currentDateFormat)}</td><td class="table-cell">${formatDate(cheque.collectedDate, currentDateFormat)}</td><td class="table-cell">${isDeposited ? 'Yes' : 'No'}</td><td class="table-cell">${formatDate(cheque.depositDate, currentDateFormat)}</td><td class="table-cell"><span class="status-badge status-${realizedClass}">${realized}</span> ${resolutionText}</td><td class="table-cell">${cheque.invoiceNo || 'N/A'}</td><td class="table-cell">${cheque.receiptNo || 'N/A'}</td><td class="table-cell"><span class="status-badge ${statusClass}">${statusText}</span></td><td class="table-cell">${cheque.collectedAgent || 'N/A'}</td><td class="table-cell"><button onclick="window.openNotesModal('${cheque.id}')" class="font-medium text-purple-600 hover:underline">View (${notesCount})</button></td><td class="table-cell"><div class="flex gap-2 items-center"><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="font-medium text-blue-600 hover:underline">Manage</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 hover:text-red-700">&#128465;</button></div></td></tr>`;
+                const row = `<tr class="${rowClass} border-b"><td class="table-cell"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"></td><td class="table-cell"><div class="flex gap-2 items-center"><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="font-medium text-blue-600 hover:underline">Manage</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 hover:text-red-700">&#128465;</button></div></td><td class="table-cell font-medium">${cheque.chequeNumber}</td><td class="table-cell">${cheque.type || 'N/A'}</td><td class="table-cell">${cheque.issuingParty}</td><td class="table-cell">Rs ${parseFloat(cheque.amount || 0).toLocaleString()}</td><td class="table-cell">${formatDate(cheque.dueDate, currentDateFormat)}</td><td class="table-cell">${cheque.accountNumber || '-'}</td><td class="table-cell">${cheque.accountName || '-'}</td><td class="table-cell">${cheque.bankName || ''} ${cheque.bankBranch || ''} (${cheque.bankCode || 'N/A'}-${cheque.branchCode || 'N/A'})</td><td class="table-cell">${formatDate(cheque.collectedDate, currentDateFormat)}</td><td class="table-cell">${isDeposited ? 'Yes' : 'No'}</td><td class="table-cell">${formatDate(cheque.depositDate, currentDateFormat)}</td><td class="table-cell"><span class="status-badge status-${realizedClass}">${realized}</span> ${resolutionText}</td><td class="table-cell">${cheque.invoiceNo || 'N/A'}</td><td class="table-cell">${cheque.receiptNo || 'N/A'}</td><td class="table-cell"><span class="status-badge ${statusClass}">${statusText}</span></td><td class="table-cell">${cheque.collectedAgent || 'N/A'}</td><td class="table-cell"><button onclick="window.openNotesModal('${cheque.id}')" class="font-medium text-purple-600 hover:underline">View (${notesCount})</button></td></tr>`;
                 rows.push(row);
             });
             tableBody.innerHTML = rows.join('');
