@@ -341,6 +341,20 @@
                     </table>
                 </div>
                 <div id="cheque-cards" class="show-mobile-only space-y-2 mt-4"></div>
+                <div class="flex flex-wrap items-center gap-3 mt-4 p-3 bg-white rounded-lg shadow text-sm">
+                    <button id="cheque-page-prev" class="bg-gray-200 text-gray-800 font-semibold py-1 px-3 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed">&larr; Prev</button>
+                    <span id="cheque-page-info" class="font-semibold">Page 1 of 1</span>
+                    <button id="cheque-page-next" class="bg-gray-200 text-gray-800 font-semibold py-1 px-3 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed">Next &rarr;</button>
+                    <span id="cheque-page-showing" class="text-gray-600"></span>
+                    <label class="ml-auto flex items-center gap-2">Rows per page:
+                        <select id="cheque-rows-per-page" class="p-1 border border-gray-300 rounded-lg">
+                            <option value="25">25</option>
+                            <option value="50" selected>50</option>
+                            <option value="100">100</option>
+                            <option value="0">All</option>
+                        </select>
+                    </label>
+                </div>
             </div>
 
             <!-- Invoices View -->
@@ -378,6 +392,20 @@
                     </table>
                 </div>
                 <div id="invoice-cards" class="show-mobile-only space-y-2 mt-4"></div>
+                <div class="flex flex-wrap items-center gap-3 mt-4 p-3 bg-white rounded-lg shadow text-sm">
+                    <button id="invoice-page-prev" class="bg-gray-200 text-gray-800 font-semibold py-1 px-3 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed">&larr; Prev</button>
+                    <span id="invoice-page-info" class="font-semibold">Page 1 of 1</span>
+                    <button id="invoice-page-next" class="bg-gray-200 text-gray-800 font-semibold py-1 px-3 rounded-lg hover:bg-gray-300 disabled:opacity-50 disabled:cursor-not-allowed">Next &rarr;</button>
+                    <span id="invoice-page-showing" class="text-gray-600"></span>
+                    <label class="ml-auto flex items-center gap-2">Rows per page:
+                        <select id="invoice-rows-per-page" class="p-1 border border-gray-300 rounded-lg">
+                            <option value="25">25</option>
+                            <option value="50" selected>50</option>
+                            <option value="100">100</option>
+                            <option value="0">All</option>
+                        </select>
+                    </label>
+                </div>
             </div>
 
             <!-- Recycle Bin View -->
@@ -776,6 +804,9 @@
         let chequesCollectionRef, invoicesCollectionRef;
         let chequesUnsubscribe, invoicesUnsubscribe;
         let allCheques = [];
+        let chequePage = 1, invoicePage = 1;
+        let chequeRowsPerPage = 50, invoiceRowsPerPage = 50; // 0 = All
+        const selectedChequeIds = new Set();
         let deletedCheques = [];
         let allInvoices = [];
         let deletedInvoices = [];
@@ -967,6 +998,20 @@
 
 
         // --- UI Rendering ---
+        function updatePaginationBar(prefix, page, totalPages, total, perPage) {
+            const info = document.getElementById(prefix + '-page-info');
+            const showing = document.getElementById(prefix + '-page-showing');
+            const prev = document.getElementById(prefix + '-page-prev');
+            const next = document.getElementById(prefix + '-page-next');
+            if (!info) return;
+            info.textContent = `Page ${page} of ${totalPages}`;
+            const start = total === 0 ? 0 : (perPage === 0 ? 1 : (page - 1) * perPage + 1);
+            const end = perPage === 0 ? total : Math.min(total, page * perPage);
+            showing.textContent = `Showing ${start}-${end} of ${total}`;
+            prev.disabled = page <= 1;
+            next.disabled = page >= totalPages;
+        }
+
         function renderCheques() {
             const tableBody = document.getElementById('cheques-table-body');
             const tableFoot = document.getElementById('cheques-table-foot');
@@ -1020,9 +1065,18 @@
                 return direction === 'asc' ? comparison : -comparison;
             });
 
+            const validChequeIds = new Set(allCheques.map(c => c.id));
+            selectedChequeIds.forEach(id => { if (!validChequeIds.has(id)) selectedChequeIds.delete(id); });
+
+            const totalFiltered = filteredCheques.length;
+            const chequeTotalPages = chequeRowsPerPage === 0 ? 1 : Math.max(1, Math.ceil(totalFiltered / chequeRowsPerPage));
+            if (chequePage > chequeTotalPages) chequePage = chequeTotalPages;
+            if (chequePage < 1) chequePage = 1;
+            const chequePageItems = chequeRowsPerPage === 0 ? filteredCheques : filteredCheques.slice((chequePage - 1) * chequeRowsPerPage, chequePage * chequeRowsPerPage);
+
             const rows = [];
 
-            filteredCheques.forEach(cheque => {
+            chequePageItems.forEach(cheque => {
                 const realized = cheque.realized || 'No';
                 const isDeposited = !!cheque.depositDate;
                 const dueDate = new Date(cheque.dueDate + 'T00:00:00');
@@ -1049,7 +1103,7 @@
                 const realizedClass = String(realized).toLowerCase().replace(' ', '-');
                 const notesCount = Array.isArray(cheque.notes) ? cheque.notes.length : 0;
                 const resolutionText = cheque.resolution ? `<span class="status-badge status-resolved">${cheque.resolution.type}</span>` : '';
-                const row = `<tr class="${rowClass} border-b"><td class="table-cell"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"></td><td class="table-cell"><div class="flex gap-2 items-center"><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="font-medium text-blue-600 hover:underline">Manage</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 hover:text-red-700">&#128465;</button></div></td><td class="table-cell font-medium">${cheque.chequeNumber}</td><td class="table-cell">${cheque.type || 'N/A'}</td><td class="table-cell">${cheque.issuingParty}</td><td class="table-cell">Rs ${parseFloat(cheque.amount || 0).toLocaleString()}</td><td class="table-cell">${formatDate(cheque.dueDate, currentDateFormat)}</td><td class="table-cell">${cheque.accountNumber || '-'}</td><td class="table-cell">${cheque.accountName || '-'}</td><td class="table-cell">${cheque.bankName || ''} ${cheque.bankBranch || ''} (${cheque.bankCode || 'N/A'}-${cheque.branchCode || 'N/A'})</td><td class="table-cell">${formatDate(cheque.collectedDate, currentDateFormat)}</td><td class="table-cell">${isDeposited ? 'Yes' : 'No'}</td><td class="table-cell">${formatDate(cheque.depositDate, currentDateFormat)}</td><td class="table-cell"><span class="status-badge status-${realizedClass}">${realized}</span> ${resolutionText}</td><td class="table-cell">${cheque.invoiceNo || 'N/A'}</td><td class="table-cell">${cheque.receiptNo || 'N/A'}</td><td class="table-cell"><span class="status-badge ${statusClass}">${statusText}</span></td><td class="table-cell">${cheque.collectedAgent || 'N/A'}</td><td class="table-cell"><button onclick="window.openNotesModal('${cheque.id}')" class="font-medium text-purple-600 hover:underline">View (${notesCount})</button></td></tr>`;
+                const row = `<tr class="${rowClass} border-b"><td class="table-cell"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}" ${selectedChequeIds.has(cheque.id) ? 'checked' : ''}></td><td class="table-cell"><div class="flex gap-2 items-center"><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="font-medium text-blue-600 hover:underline">Manage</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 hover:text-red-700">&#128465;</button></div></td><td class="table-cell font-medium">${cheque.chequeNumber}</td><td class="table-cell">${cheque.type || 'N/A'}</td><td class="table-cell">${cheque.issuingParty}</td><td class="table-cell">Rs ${parseFloat(cheque.amount || 0).toLocaleString()}</td><td class="table-cell">${formatDate(cheque.dueDate, currentDateFormat)}</td><td class="table-cell">${cheque.accountNumber || '-'}</td><td class="table-cell">${cheque.accountName || '-'}</td><td class="table-cell">${cheque.bankName || ''} ${cheque.bankBranch || ''} (${cheque.bankCode || 'N/A'}-${cheque.branchCode || 'N/A'})</td><td class="table-cell">${formatDate(cheque.collectedDate, currentDateFormat)}</td><td class="table-cell">${isDeposited ? 'Yes' : 'No'}</td><td class="table-cell">${formatDate(cheque.depositDate, currentDateFormat)}</td><td class="table-cell"><span class="status-badge status-${realizedClass}">${realized}</span> ${resolutionText}</td><td class="table-cell">${cheque.invoiceNo || 'N/A'}</td><td class="table-cell">${cheque.receiptNo || 'N/A'}</td><td class="table-cell"><span class="status-badge ${statusClass}">${statusText}</span></td><td class="table-cell">${cheque.collectedAgent || 'N/A'}</td><td class="table-cell"><button onclick="window.openNotesModal('${cheque.id}')" class="font-medium text-purple-600 hover:underline">View (${notesCount})</button></td></tr>`;
                 rows.push(row);
             });
             tableBody.innerHTML = rows.join('');
@@ -1071,7 +1125,7 @@
             document.getElementById('total-realized').textContent = `Rs ${realized.toLocaleString()}`;
             document.getElementById('total-returned').textContent = `Rs ${returned.toLocaleString()}`;
 
-            document.getElementById('cheque-cards').innerHTML = filteredCheques.map(cheque => {
+            document.getElementById('cheque-cards').innerHTML = chequePageItems.map(cheque => {
                 const r = cheque.realized || 'No'; const dep = !!cheque.depositDate;
                 const dd = new Date(cheque.dueDate + 'T00:00:00');
                 let cls = ''; const t = new Date(); t.setHours(0,0,0,0);
@@ -1083,9 +1137,12 @@
                 let st = 'On Time', sc = 'status-on-time';
                 if (!dep && dd < t) { const diff = Math.ceil(Math.abs(t - dd) / (1000 * 60 * 60 * 24)); st = `Late ${diff}d`; sc = 'status-late'; }
                 const notesCount = Array.isArray(cheque.notes) ? cheque.notes.length : 0;
-                return `<div class="cheque-card ${cls}"><div class="card-row"><span class="font-bold text-sm">#${cheque.chequeNumber}</span><span class="font-bold">Rs ${parseFloat(cheque.amount||0).toLocaleString()}</span></div><div class="card-row"><span class="text-sm">${cheque.issuingParty}${cheque.accountName ? ' - ' + cheque.accountName : ''}</span><span class="status-badge ${sc}" style="font-size:0.7rem;padding:2px 8px">${st}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>Due: ${formatDate(cheque.dueDate, currentDateFormat)}</span><span>${cheque.bankName || ''}${cheque.bankBranch ? ' - ' + cheque.bankBranch : ''}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>A/C: ${cheque.accountNumber || 'N/A'}</span><span class="status-badge status-${String(r).toLowerCase().replace(' ','-')}" style="font-size:0.65rem;padding:2px 8px">${r}</span></div><div class="card-actions"><label class="flex items-center gap-1 text-xs"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}"> Select</label><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="text-blue-600 text-xs font-medium hover:underline">Manage</button><button onclick="window.openNotesModal('${cheque.id}')" class="text-purple-600 text-xs font-medium hover:underline">Notes (${notesCount})</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 text-xs ml-auto">&#128465;</button></div></div>`;
+                return `<div class="cheque-card ${cls}"><div class="card-row"><span class="font-bold text-sm">#${cheque.chequeNumber}</span><span class="font-bold">Rs ${parseFloat(cheque.amount||0).toLocaleString()}</span></div><div class="card-row"><span class="text-sm">${cheque.issuingParty}${cheque.accountName ? ' - ' + cheque.accountName : ''}</span><span class="status-badge ${sc}" style="font-size:0.7rem;padding:2px 8px">${st}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>Due: ${formatDate(cheque.dueDate, currentDateFormat)}</span><span>${cheque.bankName || ''}${cheque.bankBranch ? ' - ' + cheque.bankBranch : ''}</span></div><div class="card-row" style="font-size:0.75rem;color:#6b7280"><span>A/C: ${cheque.accountNumber || 'N/A'}</span><span class="status-badge status-${String(r).toLowerCase().replace(' ','-')}" style="font-size:0.65rem;padding:2px 8px">${r}</span></div><div class="card-actions"><label class="flex items-center gap-1 text-xs"><input type="checkbox" class="cheque-checkbox" value="${cheque.id}" ${selectedChequeIds.has(cheque.id) ? 'checked' : ''}> Select</label><button onclick="window.openEditChequeModalWrapper('${cheque.id}')" class="text-blue-600 text-xs font-medium hover:underline">Manage</button><button onclick="window.openNotesModal('${cheque.id}')" class="text-purple-600 text-xs font-medium hover:underline">Notes (${notesCount})</button><button onclick="window.handleDelete('cheques', '${cheque.id}')" class="text-red-500 text-xs ml-auto">&#128465;</button></div></div>`;
             }).join('');
             updateSortIndicators('cheques');
+            updatePaginationBar('cheque', chequePage, chequeTotalPages, totalFiltered, chequeRowsPerPage);
+            const selectAllCheques = document.getElementById('select-all-cheques');
+            if (selectAllCheques) selectAllCheques.checked = chequePageItems.length > 0 && chequePageItems.every(c => selectedChequeIds.has(c.id));
         }
         function renderInvoices() { 
             const tableBody = document.getElementById('invoices-table-body');
@@ -1114,6 +1171,12 @@
                 return direction === 'asc' ? comparison : -comparison;
             });
 
+            const totalFilteredInvoices = filteredInvoices.length;
+            const invoiceTotalPages = invoiceRowsPerPage === 0 ? 1 : Math.max(1, Math.ceil(totalFilteredInvoices / invoiceRowsPerPage));
+            if (invoicePage > invoiceTotalPages) invoicePage = invoiceTotalPages;
+            if (invoicePage < 1) invoicePage = 1;
+            const invoicePageItems = invoiceRowsPerPage === 0 ? filteredInvoices : filteredInvoices.slice((invoicePage - 1) * invoiceRowsPerPage, invoicePage * invoiceRowsPerPage);
+
             const invoiceRows = [];
 
             let overdue30PlusTotal = 0;
@@ -1121,7 +1184,15 @@
             const thirtyDaysAgo = new Date(today);
             thirtyDaysAgo.setDate(today.getDate() - 30);
 
-            filteredInvoices.forEach(invoice => {
+            // Overdue total is over the full filtered set, not just the visible page
+            filteredInvoices.forEach(inv => {
+                const tp = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
+                const ad = parseFloat(inv.amount || 0) - tp;
+                const rd = new Date(inv.receivedDate + 'T00:00:00');
+                if (tp < inv.amount && rd < thirtyDaysAgo) overdue30PlusTotal += ad;
+            });
+
+            invoicePageItems.forEach(invoice => {
                 const totalPaid = (invoice.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
                 const amountDue = parseFloat(invoice.amount || 0) - totalPaid;
 
@@ -1149,9 +1220,6 @@
                     }
                 }
                 
-                if (status !== 'Paid' && receivedDate < thirtyDaysAgo) {
-                    overdue30PlusTotal += amountDue;
-                }
 
                 const row = `
                     <tr class="border-b hover:bg-gray-50 ${rowClass}">
@@ -1186,7 +1254,7 @@
             document.getElementById('total-invoice-due').textContent = `Rs ${totalDue.toLocaleString()}`;
             document.getElementById('total-invoice-overdue').textContent = `Rs ${overdue30PlusTotal.toLocaleString()}`;
 
-            document.getElementById('invoice-cards').innerHTML = filteredInvoices.map(inv => {
+            document.getElementById('invoice-cards').innerHTML = invoicePageItems.map(inv => {
                 const totalPaid = (inv.payments || []).reduce((sum, p) => sum + parseFloat(p.amount || 0), 0);
                 const amtDue = parseFloat(inv.amount || 0) - totalPaid;
                 let status = 'Not Collected', sc = 'status-not-collected';
@@ -1202,6 +1270,7 @@
                 }
                 return `<div class="invoice-card ${rowCls}" style="border-left-color:${status === 'Paid' ? '#16a34a' : status === 'Partially Paid' ? '#a16207' : '#991b1b'}"><div class="card-row"><span class="font-bold text-sm">#${inv.invoiceNumber}</span><span class="font-bold">Rs ${parseFloat(inv.amount||0).toLocaleString()}</span></div><div class="card-row"><span class="text-sm">${inv.issuingParty}</span>${overdue}</div><div class="card-row"><span class="text-xs text-gray-500">Due: Rs ${amtDue.toLocaleString()}</span><span class="status-badge ${sc}" style="font-size:0.7rem;padding:2px 8px">${status}</span></div><div class="card-actions"><button onclick="window.openManageInvoiceModal('${inv.id}')" class="text-blue-600 text-xs font-medium hover:underline">Payments</button><button onclick="window.openEditInvoiceModal('${inv.id}')" class="text-green-600 text-xs font-medium hover:underline">Edit</button><button onclick="window.handleDelete('invoices', '${inv.id}')" class="text-red-500 text-xs ml-auto">&#128465;</button></div></div>`;
             }).join('');
+            updatePaginationBar('invoice', invoicePage, invoiceTotalPages, totalFilteredInvoices, invoiceRowsPerPage);
         }
 
         function renderDeletedItems() {
@@ -1620,10 +1689,19 @@
             document.getElementById('reports-form').addEventListener('input', handleReportsFormUpdate);
             document.getElementById('reports-form').addEventListener('change', handleReportsFormUpdate);
             let chequeSearchTimer, invoiceSearchTimer;
-            document.getElementById('cheque-search').addEventListener('input', () => { clearTimeout(chequeSearchTimer); chequeSearchTimer = setTimeout(renderCheques, 250); });
-            document.getElementById('invoice-search').addEventListener('input', () => { clearTimeout(invoiceSearchTimer); invoiceSearchTimer = setTimeout(renderInvoices, 250); });
-            document.getElementById('select-all-cheques').addEventListener('change', (e) => { document.querySelectorAll('.cheque-checkbox').forEach(cb => cb.checked = e.target.checked); updateMainActionButtonState(); });
-            document.getElementById('cheques-table-body').addEventListener('change', (e) => { if (e.target.classList.contains('cheque-checkbox')) updateMainActionButtonState(); });
+            document.getElementById('cheque-search').addEventListener('input', () => { clearTimeout(chequeSearchTimer); chequeSearchTimer = setTimeout(() => { chequePage = 1; renderCheques(); }, 250); });
+            document.getElementById('invoice-search').addEventListener('input', () => { clearTimeout(invoiceSearchTimer); invoiceSearchTimer = setTimeout(() => { invoicePage = 1; renderInvoices(); }, 250); });
+            document.getElementById('select-all-cheques').addEventListener('change', (e) => { document.querySelectorAll('.cheque-checkbox').forEach(cb => { cb.checked = e.target.checked; if (e.target.checked) selectedChequeIds.add(cb.value); else selectedChequeIds.delete(cb.value); }); updateMainActionButtonState(); });
+            document.getElementById('cheques-table-body').addEventListener('change', (e) => { if (e.target.classList.contains('cheque-checkbox')) { if (e.target.checked) selectedChequeIds.add(e.target.value); else selectedChequeIds.delete(e.target.value); updateMainActionButtonState(); } });
+            document.getElementById('cheque-cards').addEventListener('change', (e) => { if (e.target.classList.contains('cheque-checkbox')) { if (e.target.checked) selectedChequeIds.add(e.target.value); else selectedChequeIds.delete(e.target.value); updateMainActionButtonState(); } });
+            document.getElementById('cheque-page-prev').addEventListener('click', () => { if (chequePage > 1) { chequePage--; renderCheques(); } });
+            document.getElementById('cheque-page-next').addEventListener('click', () => { chequePage++; renderCheques(); });
+            document.getElementById('cheque-rows-per-page').addEventListener('change', (e) => { chequeRowsPerPage = parseInt(e.target.value, 10); try { localStorage.setItem('cheque-rows-per-page', String(chequeRowsPerPage)); } catch (err) {} chequePage = 1; renderCheques(); });
+            document.getElementById('invoice-page-prev').addEventListener('click', () => { if (invoicePage > 1) { invoicePage--; renderInvoices(); } });
+            document.getElementById('invoice-page-next').addEventListener('click', () => { invoicePage++; renderInvoices(); });
+            document.getElementById('invoice-rows-per-page').addEventListener('change', (e) => { invoiceRowsPerPage = parseInt(e.target.value, 10); try { localStorage.setItem('invoice-rows-per-page', String(invoiceRowsPerPage)); } catch (err) {} invoicePage = 1; renderInvoices(); });
+            try { const savedChequeRows = parseInt(localStorage.getItem('cheque-rows-per-page') || '50', 10); if ([25, 50, 100, 0].includes(savedChequeRows)) { chequeRowsPerPage = savedChequeRows; document.getElementById('cheque-rows-per-page').value = String(savedChequeRows); } } catch (err) {}
+            try { const savedInvoiceRows = parseInt(localStorage.getItem('invoice-rows-per-page') || '50', 10); if ([25, 50, 100, 0].includes(savedInvoiceRows)) { invoiceRowsPerPage = savedInvoiceRows; document.getElementById('invoice-rows-per-page').value = String(savedInvoiceRows); } } catch (err) {}
             document.getElementById('main-action-btn').addEventListener('click', () => openModal('cheque-action-modal'));
             document.getElementById('csv-import-input').addEventListener('change', (e) => { if(e.target.files[0]) window.handleCSVFile(e.target.files[0]); });
 
@@ -1724,6 +1802,7 @@
                     document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active', 'bg-blue-600', 'text-white'));
                     btn.classList.add('active', 'bg-blue-600', 'text-white');
                     if (activeFilter !== 'due_on_day') {
+                        chequePage = 1;
                         renderCheques();
                     }
                 });
@@ -1735,6 +1814,7 @@
                 const todayBtn = document.querySelector('button[data-filter="due_on_day"]');
                 todayBtn.classList.add('active', 'bg-blue-600', 'text-white');
                 activeFilter = 'due_on_day';
+                chequePage = 1;
                 renderCheques();
             });
             document.getElementById('due-on-day-date').value = filterDate;
@@ -1994,7 +2074,7 @@
         };
 
         window.handleAction = async (action) => {
-            const selectedIds = Array.from(document.querySelectorAll('.cheque-checkbox:checked')).map(cb => cb.value);
+            const selectedIds = Array.from(selectedChequeIds);
             closeModal('cheque-action-modal');
             if (selectedIds.length === 0) return;
 
@@ -2066,7 +2146,9 @@
                 generateReport();
                 return;
             }
+            selectedChequeIds.clear();
             document.getElementById('select-all-cheques').checked = false;
+            renderCheques();
             updateMainActionButtonState();
         };
 
@@ -2490,8 +2572,10 @@
                 sortState.direction = 'asc';
             }
             if (type === 'cheques') {
+                chequePage = 1;
                 renderCheques();
             } else {
+                invoicePage = 1;
                 renderInvoices();
             }
         }
@@ -2572,7 +2656,7 @@
         }
 
         function updateMainActionButtonState() {
-            const selectedCount = document.querySelectorAll('.cheque-checkbox:checked').length;
+            const selectedCount = selectedChequeIds.size;
             document.getElementById('main-action-btn').disabled = selectedCount === 0;
         }
 
