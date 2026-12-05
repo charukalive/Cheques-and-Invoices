@@ -6,7 +6,7 @@ Signature Holdings (PVT) Ltd — Internal Cheque & Credit Invoice Management Sys
 
 1. Copy `config.example.js` to `config.js`
 2. Set your password in `config.js`
-3. Open `chequesandcreditnew.html` in a browser
+3. Open `index.html` in a browser
 
 ```bash
 cp config.example.js config.js

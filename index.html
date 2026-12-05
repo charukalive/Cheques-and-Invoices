@@ -274,7 +274,6 @@
                     <button onclick="window.handleImport('cheques')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Import Data</button>
                     <button onclick="window.handleExport('cheques')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Export Data</button>
                     <button onclick="window.downloadSample('cheques')" class="text-sm text-blue-600 hover:underline">Download Sample CSV</button>
-                    <button id="cheque-summary-btn" class="bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:opacity-90 transition text-sm ml-auto">✨ Get Financial Summary</button>
                 </div>
                 <!-- Summary Stats -->
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
@@ -359,7 +358,6 @@
                     <button onclick="window.handleImport('invoices')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Import Data</button>
                     <button onclick="window.handleExport('invoices')" class="bg-gray-600 text-white font-semibold py-2 px-4 rounded-lg hover:bg-gray-700 transition text-sm">Export Data</button>
                     <button onclick="window.downloadSample('invoices')" class="text-sm text-blue-600 hover:underline">Download Sample CSV</button>
-                    <button id="invoice-summary-btn" class="bg-gradient-to-r from-purple-500 to-indigo-600 text-white font-semibold py-2 px-4 rounded-lg hover:opacity-90 transition text-sm ml-auto">✨ Get Financial Summary</button>
                 </div>
                 <!-- Summary Stats -->
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -523,7 +521,6 @@
                 <div><label class="form-label">Sales Invoice # (Optional)</label><input type="text" name="invoiceNo" placeholder="Sales Invoice Number" class="w-full p-3 border rounded-lg"></div>
                 <div><label class="form-label">Sales Receipt # (Optional)</label><input type="text" name="receiptNo" placeholder="Sales Receipt Number" class="w-full p-3 border rounded-lg"></div>
                 <div class="flex justify-between items-center gap-4 pt-4 border-t mt-4">
-                     <button type="button" id="draft-returned-cheque-btn" class="bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold py-2 px-6 rounded-lg hidden">✨ Draft Reminder</button>
                     <div class="flex justify-end gap-4 ml-auto">
                         <button type="button" onclick="closeModal('edit-cheque-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
                         <button type="submit" class="bg-blue-600 text-white font-semibold py-2 px-6 rounded-lg">Update</button>
@@ -600,7 +597,6 @@
                 <div class="text-right mt-4"><button type="submit" class="bg-green-600 text-white font-semibold py-2 px-6 rounded-lg">Add Payment</button></div>
             </form>
             <div class="flex justify-between items-center gap-4 pt-4 border-t mt-4">
-                <button type="button" id="draft-reminder-btn" class="bg-gradient-to-r from-orange-500 to-red-600 text-white font-semibold py-2 px-6 rounded-lg hidden">✨ Draft Reminder</button>
                 <button type="button" onclick="closeModal('manage-invoice-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
             </div>
         </div>
@@ -754,23 +750,6 @@
             <div class="flex justify-end gap-4">
                 <button id="confirm-cancel-btn" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Cancel</button>
                 <button id="confirm-ok-btn" class="bg-red-600 text-white font-semibold py-2 px-6 rounded-lg">Confirm</button>
-            </div>
-        </div>
-    </div>
-
-    <!-- Gemini Modal -->
-    <div id="gemini-modal" class="fixed inset-0 z-[60] hidden items-center justify-center modal-backdrop">
-        <div class="bg-white rounded-lg shadow-2xl p-8 w-full max-w-2xl">
-            <div class="flex justify-between items-center mb-4">
-                <h3 id="gemini-modal-title" class="text-2xl font-bold flex items-center gap-2">✨ AI Assistant</h3>
-                <button type="button" onclick="closeModal('gemini-modal')" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
-            </div>
-            <div id="gemini-modal-content" class="h-64 overflow-y-auto bg-gray-50 p-4 rounded-lg mb-4 space-y-3 text-gray-700 leading-relaxed">
-                <!-- Loading indicator and content will go here -->
-            </div>
-            <div class="flex justify-end gap-4 pt-4">
-                <button id="gemini-copy-btn" class="bg-gray-600 text-white font-semibold py-2 px-6 rounded-lg">Copy Text</button>
-                <button type="button" onclick="closeModal('gemini-modal')" class="bg-gray-200 text-gray-800 font-semibold py-2 px-6 rounded-lg">Close</button>
             </div>
         </div>
     </div>
@@ -986,98 +965,6 @@
             }
         }
 
-        // --- Gemini API Call ---
-        const callGeminiAPI = async (prompt) => {
-            const apiKey = ""; // Leave as-is, will be handled by the environment
-            // UPDATED MODEL to gemini-2.5-flash-preview-09-2025
-            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
-
-            const payload = {
-                contents: [{ parts: [{ text: prompt }] }],
-            };
-            
-            // Exponential backoff for retries
-            let response;
-            let delay = 1000;
-            for (let i = 0; i < 3; i++) {
-                try {
-                    response = await fetch(apiUrl, {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify(payload)
-                    });
-
-                    if (response.ok) {
-                        break; // Success
-                    }
-                    
-                    if (response.status === 429 || response.status >= 500) {
-                        // Throttling or server error, wait and retry
-                        await new Promise(resolve => setTimeout(resolve, delay));
-                        delay *= 2;
-                    } else {
-                        // Other client-side error, don't retry
-                        const errorBody = await response.json();
-                        console.error("API Error Response:", errorBody);
-                        throw new Error(`API request failed with status ${response.status}`);
-                    }
-                } catch (error) {
-                    if (i === 2) {
-                         console.error('Error calling Gemini API after retries:', error);
-                        return "Sorry, I couldn't generate a response at this time. Please check the console for errors.";
-                    }
-                     await new Promise(resolve => setTimeout(resolve, delay));
-                     delay *= 2;
-                }
-            }
-
-
-            try {
-                const result = await response.json();
-                const candidate = result.candidates?.[0];
-
-                if (candidate && candidate.content?.parts?.[0]?.text) {
-                    return candidate.content.parts[0].text;
-                } else {
-                    console.error("Unexpected API response structure:", result);
-                    throw new Error("Could not extract text from API response.");
-                }
-            } catch (error) {
-                console.error('Error parsing Gemini API response:', error);
-                return "Sorry, I couldn't parse the response at this time. Please check the console for errors.";
-            }
-        };
-        
-        const openGeminiModal = async (title, prompt) => {
-            const modalTitle = document.getElementById('gemini-modal-title');
-            const modalContent = document.getElementById('gemini-modal-content');
-            const copyBtn = document.getElementById('gemini-copy-btn');
-
-            modalTitle.innerHTML = `✨ ${title}`;
-            modalContent.innerHTML = '<div class="flex justify-center items-center h-full"><p>Generating response...</p></div>';
-            copyBtn.disabled = true;
-            openModal('gemini-modal');
-            
-            const responseText = await callGeminiAPI(prompt);
-            // Replace newlines with <br> for HTML rendering and trim whitespace
-            modalContent.innerHTML = `<p>${responseText.trim().replace(/\n/g, '<br>')}</p>`;
-            copyBtn.disabled = false;
-            
-            copyBtn.onclick = () => {
-                const textToCopy = responseText; // Use the raw text for copying
-                const textArea = document.createElement('textarea');
-                textArea.value = textToCopy;
-                document.body.appendChild(textArea);
-                textArea.select();
-                try {
-                    document.execCommand('copy');
-                    showNotification('Text copied to clipboard!', 'success');
-                } catch (err) {
-                    showNotification('Failed to copy text.', 'error');
-                }
-                document.body.removeChild(textArea);
-            };
-        };
 
         // --- UI Rendering ---
         function renderCheques() {
@@ -1858,25 +1745,7 @@
                 renderInvoices();
             });
 
-            document.getElementById('cheque-summary-btn').addEventListener('click', async () => {
-                const unrealized = document.getElementById('total-unrealized').textContent;
-                const undeposited = document.getElementById('total-undeposited').textContent;
-                const returned = document.getElementById('total-returned').textContent;
 
-                const prompt = `You are a financial analyst for a company in Sri Lanka. Provide a brief, one-paragraph summary (about 3-4 sentences) of the current financial situation regarding received cheques. Use Sri Lankan Rupees (Rs) in your summary. Be concise and highlight any areas of concern. Data: Total Unrealized Amount: ${unrealized}, Total Undeposited Amount: ${undeposited}, Total Returned Cheques Amount: ${returned}.`;
-                
-                openGeminiModal("Financial Summary (Cheques)", prompt);
-            });
-
-            document.getElementById('invoice-summary-btn').addEventListener('click', async () => {
-                const paid = document.getElementById('total-invoice-paid').textContent;
-                const due = document.getElementById('total-invoice-due').textContent;
-                const overdue = document.getElementById('total-invoice-overdue').textContent;
-
-                const prompt = `You are a financial analyst for a company in Sri Lanka. Provide a brief, one-paragraph summary (about 3-4 sentences) of the current financial situation regarding credit invoices. Use Sri Lankan Rupees (Rs) in your summary. Be concise and highlight any areas of concern, especially the overdue amount. Data: Total Amount Paid: ${paid}, Total Amount Due: ${due}, Total Amount Overdue by 30+ Days: ${overdue}.`;
-                
-                openGeminiModal("Financial Summary (Invoices)", prompt);
-            });
             
             document.getElementById('cheques-table-head').addEventListener('click', (e) => handleSort(e.target.closest('th'), 'cheques'));
             document.getElementById('invoices-table-head').addEventListener('click', (e) => handleSort(e.target.closest('th'), 'invoices'));
@@ -2019,17 +1888,6 @@
                 resolutionSection.classList.add('hidden');
             }
 
-            const draftBtn = document.getElementById('draft-returned-cheque-btn');
-            if (chequeToEdit.realized === 'Returned') {
-                draftBtn.classList.remove('hidden');
-                draftBtn.onclick = () => { 
-                     const prompt = `You are an accounts assistant for a company in Sri Lanka. Draft a polite but firm follow-up email to ${chequeToEdit.issuingParty} regarding a returned cheque. The cheque number was ${chequeToEdit.chequeNumber} for the amount of Rs ${chequeToEdit.amount}, due on ${chequeToEdit.dueDate}. Inform them that the cheque has been returned by the bank and request an immediate alternative payment to settle the outstanding amount. Keep the tone professional.`;
-                     openGeminiModal("Draft Returned Cheque Email", prompt);
-                };
-            } else {
-                draftBtn.classList.add('hidden');
-            }
-
             openModal('edit-cheque-modal');
         };
         window.openManageInvoiceModal = (id) => {
@@ -2058,21 +1916,6 @@
             }
             document.getElementById('add-payment-form').invoiceId.value = id;
             document.getElementById('add-payment-form').paymentDate.value = new Date().toISOString().split('T')[0];
-
-            const draftInvoiceBtn = document.getElementById('draft-reminder-btn');
-            const receivedDate = new Date(invoice.receivedDate + 'T00:00:00');
-            const today = new Date();
-            today.setHours(0, 0, 0, 0);
-
-            if (amountDue > 0 && receivedDate < today) {
-                 draftInvoiceBtn.classList.remove('hidden');
-                 draftInvoiceBtn.onclick = () => {
-                     const prompt = `You are an accounts assistant for a company in Sri Lanka. Draft a polite but firm reminder email to ${invoice.issuingParty} regarding an overdue credit invoice. The invoice number is ${invoice.invoiceNumber}, issued on ${invoice.receivedDate}. The outstanding amount is Rs ${amountDue.toLocaleString()}. Request them to settle the payment at their earliest convenience. Keep the tone professional.`;
-                     openGeminiModal("Draft Invoice Reminder Email", prompt);
-                 };
-            } else {
-                 draftInvoiceBtn.classList.add('hidden');
-            }
 
             openModal('manage-invoice-modal');
         };
