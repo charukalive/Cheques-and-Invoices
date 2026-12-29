@@ -1522,20 +1522,46 @@
                         }
                     });
 
-                    const newPaymentRecord = {
-                        amount: d.amount, 
-                        method: 'Cheque', 
-                        date: d.depositDate || new Date().toISOString().split('T')[0], 
-                        note: newChequeNote
-                    };
-                    
-                    newlySelectedInvoiceIds.forEach(invoiceId => {
+                    // Split the cheque amount across the linked invoices in
+                    // proportion to what each invoice is due (the checkbox
+                    // data-due, which adds this cheque's old payment back for
+                    // invoices it was already linked to), the same way adding
+                    // a cheque does. Previously the full cheque amount was
+                    // added to every selected invoice, inflating paid totals,
+                    // and the unfiltered payments list overwrote the removal
+                    // of the old payment above, duplicating it.
+                    const selectedCheckboxes = Array.from(form.querySelectorAll('[name="linkedInvoices"]:checked'));
+                    const totalDue = selectedCheckboxes.reduce((sum, cb) => sum + (parseFloat(cb.dataset.due) || 0), 0);
+                    let remainingChequeAmount = d.amount;
+
+                    selectedCheckboxes.forEach((cb, index) => {
+                        const invoiceId = cb.value;
                         const invoice = allInvoices.find(i => i.id === invoiceId);
-                        if (invoice) {
-                            const updatedPayments = [...(invoice.payments || []), newPaymentRecord];
-                            const invoiceRef = doc(invoicesCollectionRef, invoiceId);
-                            batch.update(invoiceRef, { payments: updatedPayments });
+                        if (!invoice) return;
+
+                        const individualDue = parseFloat(cb.dataset.due) || 0;
+                        let paymentAmount;
+                        if (selectedCheckboxes.length === 1 || totalDue <= 0) {
+                            paymentAmount = d.amount;
+                        } else if (index === selectedCheckboxes.length - 1) {
+                            paymentAmount = remainingChequeAmount;
+                        } else {
+                            paymentAmount = Math.round((d.amount * (individualDue / totalDue)) * 100) / 100;
                         }
+                        paymentAmount = Math.min(paymentAmount, individualDue > 0 ? individualDue : paymentAmount, remainingChequeAmount);
+                        paymentAmount = Math.round(paymentAmount * 100) / 100;
+                        remainingChequeAmount = Math.round((remainingChequeAmount - paymentAmount) * 100) / 100;
+                        if (paymentAmount <= 0) return;
+
+                        const basePayments = (invoice.payments || []).filter(p => p.note !== originalChequeNote);
+                        const updatedPayments = [...basePayments, {
+                            amount: paymentAmount,
+                            method: 'Cheque',
+                            date: d.depositDate || new Date().toISOString().split('T')[0],
+                            note: newChequeNote
+                        }];
+                        const invoiceRef = doc(invoicesCollectionRef, invoiceId);
+                        batch.update(invoiceRef, { payments: updatedPayments });
                     });
                     
                     await batch.commit();
@@ -2374,18 +2400,24 @@
                 };
 
                 switch (reportType) {
-                    case 'upcoming': 
+                    case 'upcoming':
+                        // Due date on or after the selected start date
+                        // (filterByDate, inclusive; blank end date means no
+                        // upper limit). When a deposit bank is selected, only
+                        // cheques actually deposited to that bank count, so a
+                        // deposit date must exist and the bank must match.
+                        // Undeposited cheques with no bank yet are excluded.
                         results = allCheques.filter(c => {
                             if (!filterByDate(c)) return false;
                             if (depositBank) {
                                 if (depositBank === 'none') {
                                     if (c.depositBank && c.depositBank !== 'None') return false;
                                 } else {
-                                    if (c.depositBank !== depositBank) return false;
+                                    if (!c.depositDate || c.depositBank !== depositBank) return false;
                                 }
                             }
                             return true;
-                        }); 
+                        });
                         break;
                     case 'undeposited': results = allCheques.filter(c => !c.depositDate && filterByDate(c)); break;
                     case 'realized': results = allCheques.filter(c => (c.realized === 'Yes' || c.realized === 'Resolved') && c.depositDate && filterByDate(c)); break;
@@ -2441,8 +2473,8 @@
                     head.innerHTML = `<tr><th class="table-header">Due Date</th><th class="table-header">Cheque #</th><th class="table-header">Account Name</th><th class="table-header">Bank Code</th><th class="table-header">Branch Code</th><th class="table-header">Account No</th><th class="table-header">Issuing Party</th><th class="table-header">Amount</th>${isPast ? '<th class="table-header">Deposit Date</th><th class="table-header">Deposit Bank</th>' : ''}</tr>`;
                     body.innerHTML = results.map(c => `<tr><td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td><td class="table-cell">${c.chequeNumber}</td><td class="table-cell">${c.accountName || ''}</td><td class="table-cell">${c.bankCode || ''}</td><td class="table-cell">${c.branchCode || ''}</td><td class="table-cell">${c.accountNumber || ''}</td><td class="table-cell">${c.issuingParty}</td><td class="table-cell">Rs ${parseFloat(c.amount||0).toLocaleString()}</td>${isPast ? `<td class="table-cell">${formatDate(c.depositDate, currentDateFormat)}</td><td class="table-cell">${c.depositBank || 'N/A'}</td>` : ''}</tr>`).join('');
                 } else {
-                    head.innerHTML = `<tr><th class="table-header">Cheque #</th><th class="table-header">Issuing Party</th><th class="table-header">Account No</th><th class="table-header">Account Name</th><th class="table-header">Amount</th><th class="table-header">Due Date</th><th class="table-header">Bank</th><th class="table-header">Deposit Bank</th></tr>`;
-                    body.innerHTML = results.map(c => `<tr><td class="table-cell">${c.chequeNumber}</td><td class="table-cell">${c.issuingParty}</td><td class="table-cell">${c.accountNumber || '-'}</td><td class="table-cell">${c.accountName || '-'}</td><td class="table-cell">Rs ${parseFloat(c.amount||0).toLocaleString()}</td><td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td><td class="table-cell">${c.bankName || 'N/A'}</td><td class="table-cell">${c.depositBank || 'N/A'}</td></tr>`).join('');
+                    head.innerHTML = `<tr><th class="table-header">Cheque #</th><th class="table-header">Issuing Party</th><th class="table-header">Account No</th><th class="table-header">Account Name</th><th class="table-header">Amount</th><th class="table-header">Due Date</th><th class="table-header">Bank</th><th class="table-header">Deposit Date</th><th class="table-header">Deposit Bank</th></tr>`;
+                    body.innerHTML = results.map(c => `<tr><td class="table-cell">${c.chequeNumber}</td><td class="table-cell">${c.issuingParty}</td><td class="table-cell">${c.accountNumber || '-'}</td><td class="table-cell">${c.accountName || '-'}</td><td class="table-cell">Rs ${parseFloat(c.amount||0).toLocaleString()}</td><td class="table-cell">${formatDate(c.dueDate, currentDateFormat)}</td><td class="table-cell">${c.bankName || 'N/A'}</td><td class="table-cell">${c.depositDate ? formatDate(c.depositDate, currentDateFormat) : 'N/A'}</td><td class="table-cell">${c.depositBank || 'N/A'}</td></tr>`).join('');
                 }
 
             } else { // context === 'invoices'
